@@ -1,10 +1,13 @@
 """
 Exact 3D Schrödinger-equation finite-range validation for anisotropic 3D pp sources.
-Tests BOTH nuclear potentials (i) and (ii) from main.tex (tuned to f0=7.82 fm, d0=2.77 fm):
-  1) Quantifies the neglected anisotropic l=2, 4 cross-terms Delta C_eff^(l>=2)(k).
-  2) Determines the 3D 5% and 10% validity limits of Delta C_eff = -pi D(0) A_c |f_c|^2 d_0
-     as a function of alpha and aspect ratio R_out / R_side (testing whether R_geom = (det R)^{1/3}
-     or R_min controls the validity boundary!).
+Uses both nuclear potentials (i) and (ii) of the 1D paper (tuned to f0 = 7.82 fm, d0 = 2.77 fm):
+  1) The l >= 2 (direction-dependent) parts of the finite-range term,
+       Delta C^(l)(k) = (4 pi / k^2) (-1)^(l/2) cos(sigma_l - sigma_0 - Delta) int dr D_l(r; k_hat) F_l(eta, kr) [w(r) - v(r)],
+     with D_l the coefficients of P_l(r_hat . k_hat) in the source (PLB draft, Eq. (Dl)), for k_hat along each
+     principal axis, at k = 10, 20, 40 MeV/c.  -> data/fr_lge2_3d.csv
+  2) The 5% and 10% validity limits of the l = 0 term Delta C_eff = -pi D(0) A_c |f_c|^2 d_0 at k = 20 MeV/c,
+     as a function of alpha and of the aspect ratio, in terms of R_geom = (det R)^(1/3) and of R_min.
+     -> data/fr_limits_3d.csv
 """
 import numpy as np
 import mpmath as mp
@@ -20,7 +23,7 @@ def V_pot1(r):
 def V_pot2(r):
     return 200.0 * np.exp(-1.487 * r**2) - 89.10 * np.exp(-(r / 1.484)**2)
 
-def solve_potentials_at_k(k_mev, r_max=12.0, n_steps=1800):
+def solve_potentials_at_k(k_mev, r_max=12.0, n_steps=1800, return_waves_only=False):
     k = k_mev / HBARC
     eta = 1.0 / (k * A_B)
     Ac = 2*np.pi*eta / (np.exp(2*np.pi*eta) - 1.0)
@@ -76,8 +79,10 @@ def solve_potentials_at_k(k_mev, r_max=12.0, n_steps=1800):
 
     w1, v1, D1 = solve_one(V_pot1)
     w2, v2, D2 = solve_one(V_pot2)
+    if return_waves_only:
+        return rs, k, eta, Ac, (w1, v1, D1), (w2, v2, D2)
 
-    # Also solve F2 for l=2 cross-term check
+    # F_2(eta, kr) on the grid (used by older versions of the l >= 2 check; kept for reference)
     fl = np.zeros(n_steps + 1); flp = np.zeros(n_steps + 1)
     fl[1] = dr**3 * (1.0 + dr/(3.0*A_B))
     flp[1] = 3*dr**2 + 4*dr**3/(3.0*A_B)
@@ -162,6 +167,77 @@ def D_s_levy_aniso(rs, R1, R2, R3, alpha):
     Ds = np.sum(W[None, :, :] * D_iso(u_all), axis=(1, 2)) / det_R
     return Ds
 
+def D_iso_unit(alpha):
+    """Unit-scale spherical Levy density for alpha = 2 and 1 (closed forms)."""
+    if abs(alpha - 2.0) < 1e-12:
+        return lambda u: np.exp(-0.25 * u * u) / ((4.0 * np.pi)**1.5)
+    if abs(alpha - 1.0) < 1e-12:
+        return lambda u: 1.0 / (np.pi**2 * (1.0 + u * u)**2)
+    raise ValueError("closed form only for alpha = 1, 2")
+
+def D_ell_aniso(rs, Rp, alpha, khat, ells, n_mu=64, n_phi=128):
+    """
+    Legendre moments D_l(r; k_hat) = (2l+1)/(4 pi) int dOmega P_l(r_hat . k_hat) D(r r_hat) of an elliptic
+    Levy source with principal radii Rp (axes = coordinate axes), i.e. the coefficients of P_l in the
+    average of D over rotations about k_hat (PLB draft, Eq. (Dl)). D(r) = D_iso(|R^-1 r|) / det R.
+    """
+    D_iso = D_iso_unit(alpha)
+    mus, wmus = np.polynomial.legendre.leggauss(n_mu)
+    phis = 2.0 * np.pi * (np.arange(n_phi) + 0.5) / n_phi
+    M, P = np.meshgrid(mus, phis, indexing='ij')
+    st = np.sqrt(1.0 - M**2)
+    nx, ny, nz = st * np.cos(P), st * np.sin(P), M
+    W = np.meshgrid(wmus, phis, indexing='ij')[0] * (2.0 * np.pi / n_phi) / (4.0 * np.pi)
+    s_dir = np.sqrt((nx / Rp[0])**2 + (ny / Rp[1])**2 + (nz / Rp[2])**2)
+    cosk = nx * khat[0] + ny * khat[1] + nz * khat[2]
+    detR = Rp[0] * Rp[1] * Rp[2]
+    out = {}
+    Dvals = D_iso(rs[:, None, None] * s_dir[None, :, :]) / detR      # (n_r, n_mu, n_phi)
+    for l in ells:
+        Pl = np.polynomial.legendre.legval(cosk, [0] * l + [1])
+        out[l] = (2 * l + 1) * np.sum(Dvals * (W * Pl)[None, :, :], axis=(1, 2))
+    return out
+
+def sigma_l_minus_0(l, eta):
+    return sum(np.arctan(eta / j) for j in range(1, l + 1))
+
+# ---------------------------------------------------------------- 1) l >= 2 finite-range terms
+print("=== l >= 2 PARTS OF THE FINITE-RANGE TERM (both potentials; k_hat along each principal axis) ===")
+fr_sources = [
+    ("Gauss (3.0,1.5,2.0)",  (3.0, 1.5, 2.0), 2.0),
+    ("Cauchy (3.0,1.5,2.0)", (3.0, 1.5, 2.0), 1.0),
+    ("Cauchy (4.5,3.0,3.8)", (4.5, 3.0, 3.8), 1.0),
+]
+axes = {"1": (1.0, 0.0, 0.0), "2": (0.0, 1.0, 0.0), "3": (0.0, 0.0, 1.0)}
+fr_rows = []
+print(f"{'source':<22} {'k':>4} {'axis':>4} {'pot':>3} | {'dC(l=0)':>10} {'dC(l=2)':>10} {'dC(l=4)':>10}")
+for k_mev in (10.0, 20.0, 40.0):
+    rs_k, k_k, eta_k, Ac_k, wav1, wav2 = solve_potentials_at_k(k_mev, return_waves_only=True)
+    inner = rs_k <= 8.0                        # w = v beyond the range of the potentials
+    r_in = rs_k[inner]
+    F_l = {l: np.array([float(mp.coulombf(l, eta_k, k_k * r)) for r in r_in]) for l in (2, 4)}
+    for sname, Rp, alpha in fr_sources:
+        for ax, kh in axes.items():
+            Dl = D_ell_aniso(r_in, Rp, alpha, kh, (0, 2, 4))
+            for ip, (w, v, Dl_ph) in enumerate((wav1, wav2), start=1):
+                dw = (w - v)[inner]
+                dC0 = (2 * np.pi / k_k**2) * np.trapezoid(Dl[0] * (w[inner]**2 - v[inner]**2), r_in)
+                dC = {}
+                for l in (2, 4):
+                    ph = np.cos(sigma_l_minus_0(l, eta_k) - Dl_ph)
+                    dC[l] = (4 * np.pi / k_k**2) * (-1)**(l // 2) * ph * np.trapezoid(Dl[l] * F_l[l] * dw, r_in)
+                fr_rows.append((sname, k_mev, ax, ip, dC0, dC[2], dC[4]))
+                print(f"{sname:<22} {k_mev:4.0f} {ax:>4} {ip:3d} | {dC0:10.2e} {dC[2]:10.2e} {dC[4]:10.2e}")
+with open("data/fr_lge2_3d.csv", "w") as f:
+    f.write("source,k_mev,khat_axis,potential,dC_l0,dC_l2,dC_l4\n")
+    for r in fr_rows:
+        f.write(f"{r[0]},{r[1]:.0f},{r[2]},{r[3]},{r[4]:.4e},{r[5]:.4e},{r[6]:.4e}\n")
+for sname, _, _ in fr_sources:
+    sub = [r for r in fr_rows if r[0] == sname]
+    print(f"  {sname}: max |dC(l=2)| = {max(abs(r[5]) for r in sub):.1e}, max |dC(l=4)| = {max(abs(r[6]) for r in sub):.1e}")
+print("Wrote fr_lge2_3d.csv\n")
+
+# ---------------------------------------------------------------- 2) validity limits of the l = 0 term
 # Solve the exact s-wave at the peak of the pp correlation function, k = 20 MeV/c
 rs, k, eta, Ac, fc, w1, v1, D1, w2, v2, D2, F0, F2 = solve_potentials_at_k(20.0)
 # C_str_out = C_str_exact(r < 12 fm) - dC_ex(r < 12 fm) + tail(r > 12 fm); the tail of

@@ -33,8 +33,8 @@ int main() {
     );
 
     auto t0 = Clock::now();
-    PP3DMultipole mp(2.0, 160.0, 28, 6, 32);
-    std::printf("PP3DMultipole precomputation (Lmax=6, n_k=28, n_x=32): %.0f ms\n\n", ms_since(t0));
+    PP3DMultipole mp(2.0, 160.0, 40, 8, 32);
+    std::printf("PP3DMultipole precomputation (Lmax=8, n_k=40, n_x=32): %.0f ms\n\n", ms_since(t0));
 
     // 46^3 = 97336 bins, centres symmetric in [-150, 150] MeV/c in each LCMS direction
     const int nb = 46;

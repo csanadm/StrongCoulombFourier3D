@@ -1,0 +1,15 @@
+Kernel precompute (Lmax=8, n_k=44, n_x=32): 1263.06 ms
+Wrote slices_alpha.csv
+Wrote approx_slices.csv
+Wrote approx_beta_scan.csv
+Wrote crossterm_2d.csv
+
+=== LIVE 3D FIT RECOVERY TEST (4096 bins, 6 parameters, sigma=0.005) ===
+  Iterations: 7, Model evaluations: 50, Wall time: 0.383 s
+  chi2 / ndf = 4.1e+03 / 4090 = 1.007
+  R_out [fm] : true=    4.5  fit=  4.485 +/- 0.01795  (pull=-0.82 sigma)
+  R_side [fm]: true=    3.5  fit=  3.483 +/- 0.009869  (pull=-1.7 sigma)
+  R_long [fm]: true=    4.2  fit=  4.184 +/- 0.01326  (pull=-1.2 sigma)
+  R_ol^2[fm2]: true=     -4  fit= -4.006 +/- 0.06276  (pull=-0.094 sigma)
+  alpha      : true=   1.45  fit=  1.456 +/- 0.005795  (pull=+1.1 sigma)
+  lambda     : true=   0.72  fit= 0.7164 +/- 0.00204  (pull=-1.8 sigma)

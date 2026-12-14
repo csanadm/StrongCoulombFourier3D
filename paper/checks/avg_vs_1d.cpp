@@ -26,7 +26,7 @@ static double fs_avg(const pp3d::Source3D& s, double q) {
 
 int main() {
     pp3d::PPParams pp; pp.f0 = 7.82; pp.d0 = 2.77; pp.include_finite_range = true;
-    pp3d::PP3DMultipole mult8(2.0, 160.0, 32, 8, 40);
+    pp3d::PP3DMultipole mult8(2.0, 160.0, 40, 8, 32);
     pp3d::PP3DExact exact;
 
     struct Case { const char* name; pp3d::Source3D s; bool lcms_sph; double R; };
@@ -38,7 +38,7 @@ int main() {
     };
     std::vector<double> ks = {5, 10, 20, 30, 40, 60, 100, 150};
 
-    fsi::FsiCalculator calc(fsi::PairSpec::preset("pp"), 64);
+    fsi::FsiCalculator calc(fsi::PairSpec::preset("pp"), 160);   // 160 nodes: converged to ~1e-5 (paper/checks/sph1d.cpp)
     calc.set_kstar_bins(ks);
 
     auto gl = pp3d::make_gauss_legendre(24);

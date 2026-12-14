@@ -12,7 +12,7 @@
 //   beta_T        pair transverse velocity of the kT bin (fixed)
 //   fit_max       MeV/c: fit the bins with |Q_out|, |Q_side|, |Q_long| <= fit_max (default: all)
 //   finite_range  1/0: the d0 term of the master formula (default 1)
-//   lmax, n_k, n_x  multipole settings (defaults 6, 28, 32)
+//   lmax, n_k, n_x  multipole settings (defaults 8, 40, 32)
 //   threads       number of OpenMP threads; 0 or absent: the OpenMP default (all logical
 //                 CPUs, or OMP_NUM_THREADS). Fewer can be faster, see the README.
 //   output        prefix of the output file (default fit_pp3d)
@@ -132,6 +132,15 @@ Config read_config(const std::string& path) {
         if (num.size() == 4) { p.lo = num[2]; p.hi = num[3]; p.limited = true; }
         cfg.pars[key] = p;
     }
+    // Method B needs a diagonal R^2 when tau > 0 (see PP3DMultipole::prepare_source).
+    const ParSpec& t = cfg.pars["tau"];
+    if (!(t.fixed && t.start == 0.0))
+        for (const char* r : {"Ros2", "Rol2", "Rsl2"}) {
+            const ParSpec& c = cfg.pars[r];
+            if (!(c.fixed && c.start == 0.0))
+                throw std::runtime_error(path + ": tau can be nonzero or free only with the cross terms fixed at 0 "
+                                         "(here " + std::string(r) + " is not)");
+        }
     return cfg;
 }
 
@@ -214,8 +223,8 @@ int main(int argc, char** argv) {
         const double beta_T = std::stod(cfg.get("beta_T", "0"));
         const double fit_max = std::stod(cfg.get("fit_max", "1e30"));
         const bool fr = std::stoi(cfg.get("finite_range", "1")) != 0;
-        const int lmax = std::stoi(cfg.get("lmax", "6"));
-        const int n_k = std::stoi(cfg.get("n_k", "28"));
+        const int lmax = std::stoi(cfg.get("lmax", "8"));
+        const int n_k = std::stoi(cfg.get("n_k", "40"));
         const int n_x = std::stoi(cfg.get("n_x", "32"));
         const int threads = std::stoi(cfg.get("threads", "0"));
         const std::string output = cfg.get("output", "fit_pp3d");

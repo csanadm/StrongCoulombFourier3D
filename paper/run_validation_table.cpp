@@ -12,8 +12,8 @@ struct TestCase {
 };
 
 int main() {
-    PP3DMultipole mult6(2.0, 160.0, 32, 6, 40);
-    PP3DMultipole mult8(2.0, 160.0, 32, 8, 40);
+    PP3DMultipole mult6(2.0, 160.0, 40, 6, 32);
+    PP3DMultipole mult8(2.0, 160.0, 40, 8, 32);
     PP3DExact exact(24, 24, 24, 28, 32, 12, 16);
     PPParams pp;
     pp.f0 = 7.82;

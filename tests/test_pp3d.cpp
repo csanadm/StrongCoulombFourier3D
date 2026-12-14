@@ -9,19 +9,19 @@ using namespace pp3d;
 int main() {
     std::cout << std::fixed << std::setprecision(7);
 
-    // 1. Precompute Method B (Lmax=6, n_k=28, n_x=32) and time it.
+    // 1. Precompute Method B (Lmax=6, n_k=40, n_x=32) and time it.
     auto tp0 = std::chrono::high_resolution_clock::now();
-    PP3DMultipole mult6(2.0, 160.0, 28, 6, 32);
+    PP3DMultipole mult6(2.0, 160.0, 40, 6, 32);
     auto tp1 = std::chrono::high_resolution_clock::now();
     double precomp6_ms = std::chrono::duration<double, std::milli>(tp1 - tp0).count();
-    std::cout << "=== Precomputation (Lmax=6, n_k=28, n_x=32): " << std::setprecision(2)
+    std::cout << "=== Precomputation (Lmax=6, n_k=40, n_x=32): " << std::setprecision(2)
               << precomp6_ms << " ms ===\n";
 
     auto tp2 = std::chrono::high_resolution_clock::now();
-    PP3DMultipole mult8(2.0, 160.0, 28, 8, 32);
+    PP3DMultipole mult8(2.0, 160.0, 40, 8, 32);
     auto tp3 = std::chrono::high_resolution_clock::now();
     double precomp8_ms = std::chrono::duration<double, std::milli>(tp3 - tp2).count();
-    std::cout << "=== Precomputation (Lmax=8, n_k=28, n_x=32): "
+    std::cout << "=== Precomputation (Lmax=8, n_k=40, n_x=32): "
               << precomp8_ms << " ms ===\n\n";
 
     PP3DExact exact;
@@ -132,7 +132,7 @@ int main() {
 
     // Method B: prepare_source + 20x20x20 = 8,000-bin 3D histogram.
     auto tb2 = std::chrono::high_resolution_clock::now();
-    auto fit_cache = mult6.prepare_source(src_cross_l, pp);
+    auto fit_cache = mult8.prepare_source(src_cross_l, pp);
     auto tb3 = std::chrono::high_resolution_clock::now();
     double prep_ms = std::chrono::duration<double, std::milli>(tb3 - tb2).count();
 
@@ -143,7 +143,7 @@ int main() {
             double qs = 5.0 + 10.0 * is;
             for (int il = 0; il < 20; ++il) {
                 double ql = 5.0 + 10.0 * il;
-                sink += mult6.evaluate_lcms({qo, qs, ql}, fit_cache).C;
+                sink += mult8.evaluate_lcms({qo, qs, ql}, fit_cache).C;
                 ++nbins;
             }
         }
@@ -153,11 +153,12 @@ int main() {
 
     std::cout << std::setprecision(3);
     std::cout << "  Method A (Exact 3D Fourier):      " << exact_per_pt_ms << " ms / 3D point\n";
-    std::cout << "  Method B (Lmax=6) precompute:     " << precomp6_ms << " ms (once per fit)\n";
-    std::cout << "  Method B (Lmax=6) prepare_source: " << prep_ms << " ms (per Minuit step)\n";
-    std::cout << "  Method B (Lmax=6) " << nbins << " bins:      " << eval_8k_ms << " ms ("
+    std::cout << "  Method B (Lmax=8) precompute:     " << precomp8_ms << " ms (once per fit)\n";
+    std::cout << "  Method B (Lmax=8) prepare_source: " << prep_ms << " ms (per Minuit step)\n";
+    std::cout << "  Method B (Lmax=8) " << nbins << " bins:      " << eval_8k_ms << " ms ("
               << (eval_8k_ms * 1000.0 / nbins) << " us / bin)\n";
-    std::cout << "  Method B TOTAL per 8000-bin fit step: " << (prep_ms + eval_8k_ms) << " ms!\n";
+    std::cout << "  Method B TOTAL per 8000-bin fit step: " << (prep_ms + eval_8k_ms) << " ms\n";
+    std::cout << "  (for fits, PP3DBinnedEvaluator is faster: see make bench)\n";
     (void)sink;
     return 0;
 }

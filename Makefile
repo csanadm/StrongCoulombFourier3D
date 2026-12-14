@@ -8,7 +8,7 @@ OMPFLAGS ?= -fopenmp
 PYTHON   ?= python3
 BUILD    := build
 # 1D code StrongCoulombFourier (https://github.com/csanadm/StrongCoulombFourier), needed only for `make checks`
-SCF_DIR  ?= ../../pp_FSI/repo
+SCF_DIR  ?= ../StrongCoulombFourier
 
 # Minuit2 for the 3D fit example: ROOT's (root-config on PATH), or a standalone build given by
 # MINUIT2_DIR (expects MINUIT2_DIR/include/Minuit2/*.h and MINUIT2_DIR/lib/libMinuit2.a or .so)
@@ -27,7 +27,7 @@ PROGS  := $(BUILD)/test_pp3d $(BUILD)/test_binned $(BUILD)/run_validation_table 
 CHECKS := $(BUILD)/decomp $(BUILD)/avg_vs_1d $(BUILD)/sph1d $(BUILD)/i3cmp
 HDR    := include/pp_fsi_3d.hpp
 
-.PHONY: all test bench example_data fit3d fit_example study validate figures finiterange checks clean
+.PHONY: all test bench example_data fit3d fit_example study validate figures finiterange checks check_scf clean
 
 all: $(PROGS)
 
@@ -91,6 +91,13 @@ finiterange:
 	cd paper && $(PYTHON) finiterange_3d_scan.py
 
 # Cross-checks behind the numbers of the paper (see paper/checks/README.md)
+check_scf:
+	@if [ ! -f "$(SCF_DIR)/include/fsi_calc.hpp" ]; then \
+		echo "ERROR: make checks needs the 1D code: git clone https://github.com/csanadm/StrongCoulombFourier"; \
+		echo "       next to this repository, or pass SCF_DIR=/path/to/StrongCoulombFourier"; \
+		exit 1; \
+	fi
+
 $(BUILD)/decomp: paper/checks/decomp.cpp $(HDR) | $(BUILD)
 	$(CXX) $(CXXFLAGS) $(OMPFLAGS) $(CPPFLAGS) $< -o $@
 
@@ -103,7 +110,7 @@ $(BUILD)/sph1d: paper/checks/sph1d.cpp | $(BUILD)
 $(BUILD)/i3cmp: paper/checks/i3cmp.cpp | $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(SCF_DIR)/include $< $(SCF_DIR)/src/fsi_calc.cpp -o $@
 
-checks: $(CHECKS)
+checks: check_scf $(CHECKS)
 	./$(BUILD)/decomp > paper/checks/decomp_output.txt
 	./$(BUILD)/avg_vs_1d > paper/checks/avg_vs_1d_output.txt
 	./$(BUILD)/sph1d

@@ -63,9 +63,9 @@ static bool solve_linear(std::vector<std::vector<double>> A, std::vector<double>
 
 int main() {
     auto t_start = std::chrono::high_resolution_clock::now();
-    PP3DMultipole mult(2.0, 200.0, 32, 6, 36);
+    PP3DMultipole mult(2.0, 200.0, 44, 8, 32);
     auto t_pre = std::chrono::high_resolution_clock::now();
-    std::cout << "Kernel precompute (Lmax=6, n_k=32, n_x=36): "
+    std::cout << "Kernel precompute (Lmax=8, n_k=44, n_x=32): "
               << std::chrono::duration<double, std::milli>(t_pre - t_start).count() << " ms\n";
 
     PPParams pp;
@@ -113,7 +113,7 @@ int main() {
     // STUDY 2: Full 3D vs Spherical-FSI Approximations (slices + beta_T scan)
     // =========================================================================
     {
-        double Ro = 4.5, Rs = 3.5, Rl = 4.0, alpha = 1.4, lam = 0.7, betaT = 0.75;
+        double Ro = 4.5, Rs = 3.5, Rl = 4.0, alpha = 1.4, lam = 0.7, betaT = 0.70;
         Source3D src = Source3D::diagonal(Ro, Rs, Rl, alpha, lam, betaT);
         auto cache3d = mult.prepare_source(src, pp);
 
@@ -124,7 +124,7 @@ int main() {
         SphericalApprox sph_geom(mult, R_pcms_geom, alpha, lam, pp);
 
         // Also Approx C: exact l=0 (angle-averaged f_s) for I1, dI2, I3, I4 + exact 3D f(2k)
-        PP3DMultipole mult0(2.0, 200.0, 32, 0, 36);
+        PP3DMultipole mult0(2.0, 200.0, 44, 0, 32);
         auto cache_l0 = mult0.prepare_source(src, pp);
 
         std::ofstream out("data/approx_slices.csv");

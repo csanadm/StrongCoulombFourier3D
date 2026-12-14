@@ -36,7 +36,7 @@ int main(int argc, char** argv) {
             for (int l = 0; l < nb; ++l)
                 Q.push_back({-qmax + (i + 0.5) * w, -qmax + (j + 0.5) * w, -qmax + (l + 0.5) * w});
 
-    PP3DMultipole mp(2.0, 160.0, 28, 6, 32);
+    PP3DMultipole mp(2.0, 160.0, 40, 8, 32);
     PP3DBinnedEvaluator ev(mp, Q, beta_T);
     const std::vector<double> C = ev.evaluate(src, pp);
 

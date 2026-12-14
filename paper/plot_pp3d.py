@@ -32,7 +32,7 @@ for k in slices:
 fig, axes = plt.subplots(1, 3, figsize=(11.5, 3.6), sharey=True)
 colors = {1.2: "#3b0f70", 1.6: "#21918c", 2.0: "#5ec962"}
 styles = {1.2: "-", 1.6: "-.", 2.0: "--"}
-xlabels = [r"$q_{\mathrm{out}}$ [MeV/$c$]", r"$q_{\mathrm{side}}$ [MeV/$c$]", r"$q_{\mathrm{long}}$ [MeV/$c$]"]
+xlabels = [r"$Q_{\mathrm{out}}$ [MeV/$c$]", r"$Q_{\mathrm{side}}$ [MeV/$c$]", r"$Q_{\mathrm{long}}$ [MeV/$c$]"]
 panel_tags = ["a", "b", "c"]
 
 for iax, ax in enumerate(axes):
@@ -49,9 +49,8 @@ for iax, ax in enumerate(axes):
     ax.set_ylim(0.50, 1.48)
     ax.text(-0.10, 1.04, panel_tags[iax], transform=ax.transAxes, fontsize=12, fontweight="bold")
 
-axes[0].set_ylabel(r"$C_{pp}(\mathbf{q})$")
+axes[0].set_ylabel(r"$C(\mathbf{Q})$")
 axes[0].legend(loc="lower right", fontsize=8.5)
-fig.suptitle(r"$pp$ 3D Lévy slices: $R_{\mathrm{out}}=4.5,\; R_{\mathrm{side}}=3.5,\; R_{\mathrm{long}}=4.0$ fm, $\beta_T=0.70,\; \lambda=0.7$", fontsize=10, y=1.03)
 fig.tight_layout()
 fig.savefig(f"{FIG_DIR}/pp3d_slices_alpha.png", bbox_inches="tight")
 fig.savefig(f"{FIG_DIR}/pp3d_slices_alpha.pdf", bbox_inches="tight")
@@ -79,9 +78,9 @@ bscan = np.array(bscan)
 fig = plt.figure(figsize=(12.4, 4.6))
 gs = fig.add_gridspec(2, 4, height_ratios=[2.3, 1.0], hspace=0.10, wspace=0.28)
 
-for iax, (aname, xlab, tag) in enumerate([("out", r"$q_{\mathrm{out}}$ [MeV/$c$]", "a"),
-                                           ("side", r"$q_{\mathrm{side}}$ [MeV/$c$]", "b"),
-                                           ("long", r"$q_{\mathrm{long}}$ [MeV/$c$]", "c")]):
+for iax, (aname, xlab, tag) in enumerate([("out", r"$Q_{\mathrm{out}}$ [MeV/$c$]", "a"),
+                                           ("side", r"$Q_{\mathrm{side}}$ [MeV/$c$]", "b"),
+                                           ("long", r"$Q_{\mathrm{long}}$ [MeV/$c$]", "c")]):
     ax = fig.add_subplot(gs[0, iax])
     axr = fig.add_subplot(gs[1, iax], sharex=ax)
     arr = ap_slices[aname]
@@ -89,14 +88,14 @@ for iax, (aname, xlab, tag) in enumerate([("out", r"$q_{\mathrm{out}}$ [MeV/$c$]
 
     ax.axhline(1.0, color="#cccccc", lw=0.8)
     ax.plot(q, cf, color="#1f4e99", lw=2.1, label="Full 3D")
-    ax.plot(q, cBr, color="#d95f02", ls="--", lw=1.6, label=r"Sph. $R_{\mathrm{RMS}}$ + 3D $f(2\mathbf{k})$")
-    ax.plot(q, c0, color="#1b9e77", ls="-.", lw=1.5, label=r"$\ell=0$ FSI + 3D $f(2\mathbf{k})$")
+    ax.plot(q, cBr, color="#d95f02", ls="--", lw=1.6, label=r"(ii) sph. $R_{\mathrm{RMS}}$ + 3D $f(2\mathbf{k})$")
+    ax.plot(q, c0, color="#1b9e77", ls="-.", lw=1.5, label=r"(iv) $\ell=0$ FSI + 3D $f(2\mathbf{k})$")
     ax.set_ylim(0.55, 1.42)
     ax.set_xlim(0, 180)
     plt.setp(ax.get_xticklabels(), visible=False)
     ax.text(-0.14, 1.04, tag, transform=ax.transAxes, fontsize=11, fontweight="bold")
     if iax == 0:
-        ax.set_ylabel(r"$C_{pp}(\mathbf{q})$")
+        ax.set_ylabel(r"$C(\mathbf{Q})$")
         ax.legend(loc="lower right", fontsize=7.5)
 
     axr.axhline(0.0, color="#aaaaaa", lw=0.8)
@@ -110,11 +109,11 @@ for iax, (aname, xlab, tag) in enumerate([("out", r"$q_{\mathrm{out}}$ [MeV/$c$]
 # Panel d: beta_T scan of max and RMS relative error
 axd = fig.add_subplot(gs[:, 3])
 bt = bscan[:, 0]
-axd.plot(bt, 100*bscan[:, 4], "o-", color="#d95f02", lw=1.8, ms=4, label=r"Max: Sph. $R_{\mathrm{RMS}}$ + 3D $f$")
-axd.plot(bt, 100*bscan[:, 6], "s--", color="#7570b3", lw=1.6, ms=4, label=r"Max: Sph. $R_{\mathrm{geom}}$ + 3D $f$")
-axd.plot(bt, 100*bscan[:, 8], "^-.", color="#1b9e77", lw=1.6, ms=4, label=r"Max: $\ell=0$ FSI + 3D $f$")
-axd.plot(bt, 100*bscan[:, 3], "o:", color="#d95f02", lw=1.2, ms=3, alpha=0.7, label=r"RMS: Sph. $R_{\mathrm{RMS}}$ + 3D $f$")
-axd.plot(bt, 100*bscan[:, 7], "^:", color="#1b9e77", lw=1.2, ms=3, alpha=0.7, label=r"RMS: $\ell=0$ FSI + 3D $f$")
+axd.plot(bt, 100*bscan[:, 4], "o-", color="#d95f02", lw=1.8, ms=4, label=r"(ii) max")
+axd.plot(bt, 100*bscan[:, 6], "s--", color="#7570b3", lw=1.6, ms=4, label=r"(iii) max")
+axd.plot(bt, 100*bscan[:, 8], "^-.", color="#1b9e77", lw=1.6, ms=4, label=r"(iv) max")
+axd.plot(bt, 100*bscan[:, 3], "o:", color="#d95f02", lw=1.2, ms=3, alpha=0.7, label=r"(ii) RMS")
+axd.plot(bt, 100*bscan[:, 7], "^:", color="#1b9e77", lw=1.2, ms=3, alpha=0.7, label=r"(iv) RMS")
 axd.set_xlabel(r"Pair transverse velocity $\beta_T$")
 axd.set_ylabel(r"Relative error vs. full 3D [%]")
 axd.set_xlim(0.0, 0.92)
@@ -123,7 +122,6 @@ axd.text(-0.18, 1.02, "d", transform=axd.transAxes, fontsize=11, fontweight="bol
 axd.legend(loc="upper left", fontsize=7.2)
 axd.grid(alpha=0.25)
 
-fig.suptitle(r"Full 3D vs. spherical-FSI approximations ($R=(4.5,3.5,4.0)$ fm, $\alpha=1.4$, $\beta_T=0.75$ in a–c, $\lambda=0.7$)", fontsize=10, y=1.02)
 fig.savefig(f"{FIG_DIR}/pp3d_approx_comparison.png", bbox_inches="tight")
 fig.savefig(f"{FIG_DIR}/pp3d_approx_comparison.pdf", bbox_inches="tight")
 plt.close(fig)
@@ -138,8 +136,8 @@ with open(f"{DATA_DIR}/crossterm_2d.csv") as f:
 
 fig, axes = plt.subplots(2, 2, figsize=(9.2, 8.2))
 for row_i, (pname, ylbl, tag1, tag2, subtitle) in enumerate([
-    ("out_long", r"$q_{\mathrm{long}}$ [MeV/$c$]", "a", "b", r"$(q_{\mathrm{out}}, q_{\mathrm{long}})$, $R_{\mathrm{ol}}^2 = -6$ fm$^2$"),
-    ("out_side", r"$q_{\mathrm{side}}$ [MeV/$c$]", "c", "d", r"$(q_{\mathrm{out}}, q_{\mathrm{side}})$, $R_{\mathrm{os}}^2 = +4$ fm$^2$"),
+    ("out_long", r"$Q_{\mathrm{long}}$ [MeV/$c$]", "a", "b", r"$(q_{\mathrm{out}}, q_{\mathrm{long}})$, $R_{\mathrm{ol}}^2 = -6$ fm$^2$"),
+    ("out_side", r"$Q_{\mathrm{side}}$ [MeV/$c$]", "c", "d", r"$(q_{\mathrm{out}}, q_{\mathrm{side}})$, $R_{\mathrm{os}}^2 = +4$ fm$^2$"),
 ]):
     arr = np.array(planes[pname])
     N = int(round(np.sqrt(len(arr))))
@@ -151,24 +149,24 @@ for row_i, (pname, ylbl, tag1, tag2, subtitle) in enumerate([
     ax1 = axes[row_i, 0]
     im1 = ax1.pcolormesh(q1, q2, Cc, shading="auto", cmap="viridis", vmin=0.80, vmax=1.28)
     ax1.contour(q1, q2, Cc, levels=[0.95, 1.05, 1.15, 1.22], colors="white", linewidths=0.7, alpha=0.8)
-    ax1.set_xlabel(r"$q_{\mathrm{out}}$ [MeV/$c$]")
+    ax1.set_xlabel(r"$Q_{\mathrm{out}}$ [MeV/$c$]")
     ax1.set_ylabel(ylbl)
     ax1.set_aspect("equal")
-    ax1.set_title(rf"$C_{{\mathrm{{cross}}}}$: {subtitle}", fontsize=9.5)
     ax1.text(-0.14, 1.04, tag1, transform=ax1.transAxes, fontsize=11, fontweight="bold")
     cb1 = fig.colorbar(im1, ax=ax1, fraction=0.046, pad=0.04)
-    cb1.set_label(r"$C_{pp}$")
+    cb1.set_label(r"$C$")
 
     ax2 = axes[row_i, 1]
-    vmax = np.nanmax(np.abs(Df))
+    vmax = 0.04   # common scale for (b) and (d); the largest |Delta C| is 0.038 (out-long)
+    assert np.nanmax(np.abs(Df)) <= vmax
     im2 = ax2.pcolormesh(q1, q2, Df, shading="auto", cmap="RdBu_r", vmin=-vmax, vmax=vmax)
-    ax2.set_xlabel(r"$q_{\mathrm{out}}$ [MeV/$c$]")
+    ax2.set_xlabel(r"$Q_{\mathrm{out}}$ [MeV/$c$]")
     ax2.set_ylabel(ylbl)
     ax2.set_aspect("equal")
-    ax2.set_title(r"$C_{\mathrm{cross}} - C_{\mathrm{diag}}$", fontsize=9.5)
     ax2.text(-0.14, 1.04, tag2, transform=ax2.transAxes, fontsize=11, fontweight="bold")
     cb2 = fig.colorbar(im2, ax=ax2, fraction=0.046, pad=0.04)
-    cb2.set_label(r"$\Delta C_{pp}$")
+    cb2.set_label(r"$C_{\mathrm{cross}} - C_{\mathrm{diag}}$")
+    cb2.set_ticks([-0.04, -0.02, 0.0, 0.02, 0.04])
 
 fig.tight_layout()
 fig.savefig(f"{FIG_DIR}/pp3d_crossterms_2d.png", bbox_inches="tight")
@@ -198,7 +196,6 @@ for (aname, arr), col, mk in zip(fr_data.items(), cols, mkrs):
 for ax, pct, tag in [(ax1, "5%", "a"), (ax2, "10%", "b")]:
     ax.set_xlabel(r"Lévy index $\alpha$")
     ax.set_ylabel(r"Minimum $R_{\mathrm{geom}} = (\det \mathbf{R}_{\mathrm{PCMS}})^{1/3}$ [fm]")
-    ax.set_title(f"{pct} finite-range accuracy limit at peak ($k^*=20$ MeV/$c$)", fontsize=9.5)
     ax.set_xlim(0.95, 2.05)
     ax.set_ylim(1.0, 5.2)
     ax.grid(alpha=0.25)

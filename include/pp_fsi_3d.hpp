@@ -9,22 +9,24 @@
 // the kernel precomputation, prepare_source() and PP3DBinnedEvaluator use all cores,
 // with the same results as the serial code).
 //
-// Implements two exact Fourier-space methods:
-//   Method A (PP3DExact): Direct un-truncated 3D Fourier-space integration:
+// Implements two Fourier-space methods:
+//   Method A (PP3DExact): direct 3D Fourier-space integration, no multipole truncation
+//   (slow; the reference for Method B):
 //     - I1, I2: Nagy, Csanad, Kincses (EPJC 86, 560 (2026), arXiv:2601.19626)
 //               with azimuthal averaging & Lorentzian-flattening quadrature.
-//     - I3:     Exact 1D Fourier integral with W3(eta, xi) against f_s(q).
-//     - I4:     Exact 2D Fourier integral with W4(eta, u) and W4_tilde(eta; u, mu).
-//   Method B (PP3DMultipole): Exact 1D-kernel spherical-harmonic decomposition
-//     in the principal-axis frame of R^2_PCMS (even l <= Lmax, even m >= 0),
-//     keeping the free exchange term f(2k) exact. Precomputes 1D kernels
-//     W1^(l), W2^(l), W3, W4^(l) once on a 1D k-grid, enabling ~1 ms
-//     evaluation of full 3D histograms (thousands of bins) for live 3D fitting.
+//     - I3:     1D Fourier integral with W3(eta, xi) (single-integral form) against f_s(q).
+//     - I4:     2D Fourier integral with W4(eta, u) and W4_tilde(eta; u, mu).
+//   Method B (PP3DMultipole): spherical-harmonic decomposition in the principal-axis
+//     frame of R^2_PCMS (even l <= Lmax, even m >= 0), keeping the free exchange term
+//     f(2k) exact. The 1D kernels W1^(l), W2^(l), W3, W4^(l) are tabulated once on a
+//     Chebyshev grid in ln k; a source then costs ~2 ms (prepare_source) and C costs
+//     ~1 us per bin. Truncation at Lmax is the only approximation: see the README for the
+//     accuracy as a function of the anisotropy of the source.
 //
 // PP3DBinnedEvaluator evaluates Method B on a fixed list of 3D bins for fits.
 //
-// Also includes an independent 3D coordinate-space reference (for alpha=1, 2)
-// for direct cross-validation.
+// The independent coordinate-space reference used to validate both methods (alpha = 1, 2)
+// is paper/validate_coord_table.py (Python, mpmath).
 // ============================================================================
 
 #include <algorithm>
@@ -322,35 +324,60 @@ struct HypergeomCache {
 // ============================================================================
 // 4. Strong-Interaction Kernels: W3, L_eta, M_eta, W4, W4_tilde
 // ============================================================================
-inline double eval_W3(double eta, double xi, const GLRule& gl_th, const GLRule& gl_u) {
+// 2F1(-i*eta, i*eta; 1; z) for 0 <= z <= 1 (real, since the parameters are complex conjugates).
+// z <= 1/2: Gauss series. z > 1/2: DLMF 15.8.10 with c - a - b = m = 1 (logarithmic case),
+//   2F1 = sinh(pi eta)/(pi eta) + w (eta sinh(pi eta)/pi) sum_k c_k w^k
+//         * [ln w - psi(k+1) - psi(k+2) + 2 Re psi(1+k+i eta)],
+//   w = 1 - z, c_k = |(1+i eta)_k|^2 / (k! (k+1)!).
+inline double hyp2f1_conj_c1(double eta, double z) {
+    if (z <= 0.5) {
+        double s = 1.0, t = 1.0;
+        for (int n = 1; n < 200; ++n) {
+            t *= ((n - 1.0) * (n - 1.0) + eta * eta) / (double(n) * n) * z;
+            s += t;
+            if (std::abs(t) < 1e-17 * std::abs(s)) break;
+        }
+        return s;
+    }
     if (eta == 0.0) return 1.0;
-    double gam2 = PI * eta / std::sinh(PI * eta);
-    double Ac = 2.0 * PI * eta / (std::exp(2.0 * PI * eta) - 1.0);
+    const double w = 1.0 - z;
+    const double S0 = std::sinh(PI * eta) / (PI * eta);
+    const double pre = eta * std::sinh(PI * eta) / PI;
+    const double lw = (w > 0.0) ? std::log(w) : 0.0;
+    double sum = 0.0, ck = 1.0, wk = 1.0;
+    double psi1 = -EULER_GAMMA, psi2 = 1.0 - EULER_GAMMA;   // psi(k+1), psi(k+2)
+    double rps = cdigamma(cplx(1.0, eta)).real();             // Re psi(1+k+i eta)
+    for (int k = 0; k < 200; ++k) {
+        if (k > 0) {
+            ck *= (k * k + eta * eta) / (double(k) * (k + 1));
+            wk *= w;
+            psi1 += 1.0 / k;
+            psi2 += 1.0 / (k + 1);
+            rps += k / (k * k + eta * eta);
+        }
+        double term = ck * wk * (lw - psi1 - psi2 + 2.0 * rps);
+        sum += term;
+        if (k > 3 && std::abs(term) < 1e-17 * (std::abs(sum) + 1e-300)) break;
+    }
+    return S0 + w * pre * sum;
+}
+
+// W3(eta, xi) in the Nicholson-type single-integral form (PLB draft, Eq. (W3)):
+//   W3 = (2 e^{-pi eta}/pi) int_0^{pi/2} dtheta Q_eta(xi tan theta),
+//   Q_eta(p) = e^{2 eta arctan p} 2F1(-i eta, i eta; 1; p^2/(1+p^2)).
+// The integrand is smooth (a w ln w endpoint term at theta = pi/2); 32 Gauss points give ~1e-7.
+inline double eval_W3(double eta, double xi, const GLRule& gl_th) {
+    if (eta == 0.0) return 1.0;
     double acc = 0.0;
     const int nth = (int)gl_th.x.size();
-    const int nu = (int)gl_u.x.size();
     for (int it = 0; it < nth; ++it) {
         double th = 0.25 * PI * (gl_th.x[it] + 1.0);
         double wth = 0.25 * PI * gl_th.w[it];
-        double sth = std::sin(th);
         double p = xi * std::tan(th);
-        double ht = 0.0;
-        if (p < 1e-12) {
-            ht = Ac;
-        } else {
-            for (int iu = 0; iu < nu; ++iu) {
-                double u = 0.5 * (gl_u.x[iu] + 1.0);
-                double wu = 0.5 * gl_u.w[iu];
-                double pu = p * u, p1u = p * (1.0 - u);
-                double earg = -eta * (std::atan(1.0 / pu) + std::atan(1.0 / p1u));
-                double carg = 0.5 * eta * std::log(((1.0 - u) * (1.0 - u) * (1.0 + pu * pu)) /
-                                                   (u * u * (1.0 + p1u * p1u)));
-                ht += wu * std::exp(earg) * std::cos(carg);
-            }
-        }
-        acc += wth * sth * sth * ht;
+        double z = p * p / (1.0 + p * p);
+        acc += wth * std::exp(2.0 * eta * std::atan(p)) * hyp2f1_conj_c1(eta, z);
     }
-    return (4.0 / (PI * gam2)) * acc;
+    return 2.0 * std::exp(-PI * eta) / PI * acc;
 }
 
 // Fast composite Gauss-Legendre on log-s = t in [-24, 16] with adaptive breakpoints
@@ -466,6 +493,17 @@ inline cplx eval_W4(double eta, double u, const GLRule& gl16) {
 
 inline cplx eval_W4_tilde(double eta, double u, double mu, const GLRule& gl16) {
     return eval_M_eta(eta, u, -mu, gl16) - eval_M_eta(eta, u, mu, gl16);
+}
+
+// Node i of the radial quadrature over x in (0, 1), used for the "lo" (u = x) and "hi"
+// (u = 1/x) halves of every xi-integral. x = 3t^2 - 2t^3 clusters the nodes at both ends:
+// at x -> 1 the kernels behave like sin(eta ln(1-x)) and ln(1-x) (the point u = 1),
+// and at x -> 0 the "hi" half samples the source at large q. With plain Gauss-Legendre
+// in x, 48 nodes leave ~1e-4 in C near the peak; with this map 32 nodes give ~1e-5.
+inline void radial_node(const GLRule& gl, int i, double& x, double& w) {
+    double t = 0.5 * (gl.x[i] + 1.0), wt = 0.5 * gl.w[i];
+    x = t * t * (3.0 - 2.0 * t);
+    w = 6.0 * t * (1.0 - t) * wt;
 }
 
 // ============================================================================
@@ -646,6 +684,35 @@ struct Source3D {
         return std::exp(-arg);
     }
 
+    // Spherical average f_s(q) of f_PCMS over the directions of q.
+    // With tau_lcms > 0 and cross terms, f is even only under q -> -q (not under
+    // reflections of the single axes), so the average runs over a full hemisphere.
+    double f_s(double q) const {
+        static const GLRule glu = make_gauss_legendre(N_FS_U);
+        const Mat3 M = R2_pcms();
+        const bool has_tau = (tau_lcms > 0.0 && beta_T > 0.0);
+        const double ts = gamma_T() * beta_T * tau_lcms * q;
+        double acc = 0.0;
+        for (int iu = 0; iu < N_FS_U; ++iu) {
+            double u = 0.5 * (glu.x[iu] + 1.0), wu = 0.5 * glu.w[iu];
+            double su = std::sqrt(1.0 - u * u);
+            double sphi = 0.0;
+            for (int ip = 0; ip < N_FS_PHI; ++ip) {   // periodic trapezoid in phi
+                double phi = 2.0 * PI * (ip + 0.5) / N_FS_PHI;
+                const double n[3] = {su * std::cos(phi), su * std::sin(phi), u};
+                double quad = 0.0;
+                for (int i = 0; i < 3; ++i)
+                    for (int j = 0; j < 3; ++j) quad += n[i] * M[i][j] * n[j];
+                double arg = std::pow(std::max(0.0, q * q * quad), 0.5 * alpha);
+                if (has_tau) arg += std::pow(std::abs(ts * n[0]), alpha);
+                sphi += std::exp(-arg);
+            }
+            acc += wu * sphi / N_FS_PHI;
+        }
+        return acc;
+    }
+    static constexpr int N_FS_U = 16, N_FS_PHI = 48;
+
     // Exact D_PCMS(0) [fm^-3]
     double D0_pcms() const {
         Mat3 M = R2_pcms();
@@ -657,7 +724,6 @@ struct Source3D {
             return std::tgamma(3.0 / alpha) / (2.0 * PI * PI * alpha * det_R);
         }
         // Numerical integral if tau_lcms > 0: D(0) = 1/(2pi^2) int_0^inf q^2 f_s(q) dq
-        auto gl = make_gauss_legendre(12);
         auto glq = make_gauss_legendre(48);
         double Rscale = std::cbrt(std::sqrt(eig.evals[0] * eig.evals[1] * eig.evals[2]));
         double acc = 0.0;
@@ -666,19 +732,7 @@ struct Source3D {
             double wt = 0.5 * glq.w[iq];
             double q = (1.0 / Rscale) * t / (1.0 - t);
             double dq = (1.0 / Rscale) / ((1.0 - t) * (1.0 - t)) * wt;
-            double fs = 0.0;
-            for (int im = 0; im < 12; ++im) {
-                double u = 0.5 * (gl.x[im] + 1.0);
-                double wu = 0.5 * gl.w[im];
-                double su = std::sqrt(1.0 - u * u);
-                for (int ip = 0; ip < 12; ++ip) {
-                    double phi = 0.25 * PI * (gl.x[ip] + 1.0);
-                    double wp = 0.25 * PI * gl.w[ip];
-                    Vec3 qv = {q * su * std::cos(phi), q * su * std::sin(phi), q * u};
-                    fs += (2.0 / PI) * wu * wp * f_pcms(qv);
-                }
-            }
-            acc += dq * q * q * fs;
+            acc += dq * q * q * f_s(q);
         }
         return acc / (2.0 * PI * PI);
     }
@@ -921,21 +975,17 @@ public:
         // --- 3. I3 via exact 1D W3(eta, xi) against spherical average f_s(q) ---
         Eigen3 eig = eig_sym3(R2);
         auto gl12 = make_gauss_legendre(12);
+        static const GLRule gl32 = make_gauss_legendre(32);
         auto f_s_eval = [&](double q) -> double {
+            if (has_tau) return src.f_s(q);   // no octant symmetry with tau > 0 (cross terms)
             double acc = 0.0;
             for (int im = 0; im < 12; ++im) {
                 double u = 0.5 * (gl12.x[im] + 1.0), wu = 0.5 * gl12.w[im];
-                double su = std::sqrt(1.0 - u * u);
                 for (int ip = 0; ip < 12; ++ip) {
                     double phi = 0.25 * PI * (gl12.x[ip] + 1.0), wp = 0.25 * PI * gl12.w[ip];
-                    if (!has_tau) {
-                        double cp = std::cos(phi), sp = std::sin(phi);
-                        double Q = (eig.evals[0]*cp*cp + eig.evals[1]*sp*sp)*(1.0 - u*u) + eig.evals[2]*u*u;
-                        acc += (2.0 / PI) * wu * wp * std::exp(-std::pow(q * q * Q, 0.5 * src.alpha));
-                    } else {
-                        Vec3 qv = {q * su * std::cos(phi), q * su * std::sin(phi), q * u};
-                        acc += (2.0 / PI) * wu * wp * src.f_pcms(qv);
-                    }
+                    double cp = std::cos(phi), sp = std::sin(phi);
+                    double Q = (eig.evals[0]*cp*cp + eig.evals[1]*sp*sp)*(1.0 - u*u) + eig.evals[2]*u*u;
+                    acc += (2.0 / PI) * wu * wp * std::exp(-std::pow(q * q * Q, 0.5 * src.alpha));
                 }
             }
             return acc;
@@ -943,9 +993,10 @@ public:
 
         double I3 = 0.0;
         for (int ix = 0; ix < n_x; ++ix) {
-            double x = 0.5 * (gl_x.x[ix] + 1.0), wx = 0.5 * gl_x.w[ix];
-            I3 += wx * (x * f_s_eval(2.0 * k * x) * eval_W3(eta, x, gl24, gl24)
-                      + (1.0 / (x * x * x)) * f_s_eval(2.0 * k / x) * eval_W3(eta, 1.0 / x, gl24, gl24));
+            double x, wx;
+            radial_node(gl_x, ix, x, wx);
+            I3 += wx * (x * f_s_eval(2.0 * k * x) * eval_W3(eta, x, gl32)
+                      + (1.0 / (x * x * x)) * f_s_eval(2.0 * k / x) * eval_W3(eta, 1.0 / x, gl32));
         }
 
         // --- 4. I4 via our exact 2D Fourier formula (boundary W4 + anisotropy W4_tilde) ---
@@ -1004,7 +1055,8 @@ public:
 
         cplx I4_int(0.0, 0.0);
         for (int ix = 0; ix < n_x; ++ix) {
-            double x = 0.5 * (gl_x.x[ix] + 1.0), wx = 0.5 * gl_x.w[ix];
+            double x, wx;
+            radial_node(gl_x, ix, x, wx);
             I4_int += wx * (x * eval_I4_at_u(x) + (1.0 / (x * x * x)) * eval_I4_at_u(1.0 / x));
         }
         cplx I4 = (cplx(0.0, 1.0) / (PI * sc.gamma_1mieta)) * I4_int;
@@ -1062,7 +1114,7 @@ public:
     std::vector<std::vector<double>> oct_Ylm; // [mode][oct_idx]
 
     PP3DMultipole(double k_min_mev = 2.0, double k_max_mev = 160.0,
-                  int n_k_ = 28, int Lmax_ = 6, int n_x_ = 32)
+                  int n_k_ = 40, int Lmax_ = 8, int n_x_ = 32)
         : Lmax(Lmax_), n_ell(Lmax_ / 2 + 1), n_x(n_x_), n_k(n_k_),
           k_min(k_min_mev / HBARC), k_max(k_max_mev / HBARC),
           ln_k_min(std::log(k_min_mev / HBARC)), ln_k_max(std::log(k_max_mev / HBARC)),
@@ -1076,8 +1128,7 @@ public:
         x_nodes.resize(n_x);
         x_weights.resize(n_x);
         for (int i = 0; i < n_x; ++i) {
-            x_nodes[i] = 0.5 * (gl_x.x[i] + 1.0);
-            x_weights[i] = 0.5 * gl_x.w[i];
+            radial_node(gl_x, i, x_nodes[i], x_weights[i]);
         }
 
         // Chebyshev nodes of the first kind in ln(k)
@@ -1127,6 +1178,12 @@ public:
     };
 
     SourceFitCache prepare_source(const Source3D& src, const PPParams& pp) const {
+        // The projection below uses one octant of the principal-axis frame. With an emission
+        // duration the source is even in each principal axis only if R^2 is diagonal.
+        if (src.tau_lcms > 0.0 && src.beta_T > 0.0 &&
+            (src.R2_lcms[0][1] != 0.0 || src.R2_lcms[0][2] != 0.0 || src.R2_lcms[1][2] != 0.0))
+            throw std::invalid_argument("PP3DMultipole: tau_lcms > 0 requires a diagonal R^2 "
+                                        "(no cross terms); use PP3DExact for this case");
         SourceFitCache cache;
         cache.src = src;
         cache.pp = pp;
@@ -1308,6 +1365,8 @@ public:
     }
 
 private:
+    static constexpr int N_W1_LO = 48;   // quadrature points per interval for W1^(l), u < 1
+
     void precompute_kernels() {
         W1_lo.assign(n_k, std::vector<std::vector<double>>(n_ell, std::vector<double>(n_x, 0.0)));
         W1_hi.assign(n_k, std::vector<std::vector<double>>(n_ell, std::vector<double>(n_x, 0.0)));
@@ -1319,8 +1378,9 @@ private:
         W4_hi.assign(n_k, std::vector<std::vector<cplx>>(n_ell, std::vector<cplx>(n_x, {0.0, 0.0})));
 
         auto gl16 = make_gauss_legendre(16);
-        auto gl20 = make_gauss_legendre(20);
         auto gl24 = make_gauss_legendre(24);
+        auto gl_w1 = make_gauss_legendre(N_W1_LO);
+        auto gl32 = make_gauss_legendre(32);
 
         PP3D_OMP(omp parallel for schedule(dynamic))
         for (int ik = 0; ik < n_k; ++ik) {
@@ -1338,8 +1398,8 @@ private:
                 double u_hi = 1.0 / x;
 
                 // --- W3 ---
-                W3_lo[ik][ix] = x * eval_W3(eta, u_lo, gl24, gl24);
-                W3_hi[ik][ix] = (1.0 / (x * x * x)) * eval_W3(eta, u_hi, gl24, gl24);
+                W3_lo[ik][ix] = x * eval_W3(eta, u_lo, gl32);
+                W3_hi[ik][ix] = (1.0 / (x * x * x)) * eval_W3(eta, u_hi, gl32);
 
                 // --- W1^(l): l=0 exact closed form via F_plus, l>=2 via 1D integral ---
                 {
@@ -1368,7 +1428,9 @@ private:
                         for (int il = 1; il < n_ell; ++il)
                             W1_hi[ik][il][ix] = W1_hi[ik][0][ix] + pref12 * acc_hi[il] / x;
 
-                        // u_lo = x < 1: 1D integral over a split at {-1, -u, 0, u, 1}
+                        // u_lo = x < 1: W1^(l) = P_l(u) W1^(0) + (2 eta/pi) int_{|a|>u} da Y/(a+1) [-Re(ph F_-)/a]
+                        //   * (P_l(u/a) - P_l(u)) / x. The closed-form W1^(0) carries the a -> -1 peak, and
+                        // the remainder vanishes at a = -1 and a = 1, where the integrand is singular.
                         std::vector<double> acc_lo(n_ell, 0.0);
                         std::vector<double> Pl_u(n_ell);
                         for (int il = 1; il < n_ell; ++il) Pl_u[il] = legendre_P(2 * il, u_lo);
@@ -1377,41 +1439,33 @@ private:
                             if (std::abs(a + 1.0) < 1e-13) return;
                             double Y = (a >= -1.0 && a <= 0.0) ? hg.e2p : 1.0;
                             cplx ph = std::pow(cplx(std::abs(a) / std::abs(a + 1.0)), cplx(0.0, 2.0 * eta));
-                            cplx t1_base = a * hg.G_conj * cplx(0.0, 2.0) / (cplx(a, -1.0) * cplx(a, -1.0));
                             cplx Fm = hg.F_minus(1.0 / (a * a), a > 0.0 ? +1 : -1);
-                            double c1_re = (ph * t1_base).real();
                             double c2_re = (ph * Fm).real() / a;
-                            double fac = da * Y / (a + 1.0);
+                            double fac = -da * Y / (a + 1.0) * c2_re;
                             double ua = u_lo / a;
                             for (int il = 1; il < n_ell; ++il)
-                                acc_lo[il] += fac * (c1_re * Pl_u[il] - c2_re * legendre_P(2 * il, ua));
-                        };
-                        auto eval_a_inner = [&](double a, double da) {
-                            double Y = (a >= -1.0 && a <= 0.0) ? hg.e2p : 1.0;
-                            cplx ph = std::pow(cplx(std::abs(a) / std::abs(a + 1.0)), cplx(0.0, 2.0 * eta));
-                            cplx t1_base = a * hg.G_conj * cplx(0.0, 2.0) / (cplx(a, -1.0) * cplx(a, -1.0));
-                            double fac = da * Y / (a + 1.0) * (ph * t1_base).real();
-                            for (int il = 1; il < n_ell; ++il)
-                                acc_lo[il] += fac * Pl_u[il];
+                                acc_lo[il] += fac * (legendre_P(2 * il, ua) - Pl_u[il]);
                         };
 
-                        for (int i = 0; i < 20; ++i) {
-                            double t = 0.5 * (gl20.x[i] + 1.0), wt = 0.5 * gl20.w[i];
+                        const double L_u = -std::log(u_lo);
+                        for (int i = 0; i < N_W1_LO; ++i) {
+                            double t = 0.5 * (gl_w1.x[i] + 1.0), wt = 0.5 * gl_w1.w[i];
                             double s = t * t, ds = 2.0 * t * wt;
                             // (-inf, -1): a = -1 - s/(1-s)
                             eval_a_outer(-1.0 - s / (1.0 - s), ds / ((1.0 - s) * (1.0 - s)));
-                            // (-1, -u): cluster near -1
-                            eval_a_outer(-1.0 + (1.0 - u_lo) * s, (1.0 - u_lo) * ds);
-                            // (-u, 0) and (0, u)
-                            eval_a_inner(-u_lo * t, u_lo * wt);
-                            eval_a_inner(+u_lo * t, u_lo * wt);
-                            // (u, 1): cluster near 1
-                            eval_a_outer(1.0 - (1.0 - u_lo) * s, (1.0 - u_lo) * ds);
+                            // (-1, -u) and (u, 1): |a| = u^tau, uniform in ln|a| (P_l(u/a) varies on the
+                            // scale |a| ~ u), tau = (1-t)^2 clusters near |a| = 1
+                            {
+                                double tau = (1.0 - t) * (1.0 - t), dtau = 2.0 * (1.0 - t) * wt;
+                                double aa = std::exp(-L_u * tau), daa = L_u * aa * dtau;
+                                eval_a_outer(-aa, daa);
+                                eval_a_outer(+aa, daa);
+                            }
                             // (1, inf): cluster near 1
                             eval_a_outer(1.0 + s / (1.0 - s), ds / ((1.0 - s) * (1.0 - s)));
                         }
                         for (int il = 1; il < n_ell; ++il)
-                            W1_lo[ik][il][ix] = pref12 * acc_lo[il] / x;
+                            W1_lo[ik][il][ix] = Pl_u[il] * W1_lo[ik][0][ix] + pref12 * acc_lo[il] / x;
                     }
                 }
 
@@ -1486,9 +1540,10 @@ private:
 
                     if (n_ell > 1) {
                         std::vector<cplx> acc_lo(n_ell, w4_0_lo), acc_hi(n_ell, w4_0_hi);
-                        // u_lo < 1: split mu in [0, u_lo] and [u_lo, 1] with clustering at mu = u_lo
-                        for (int im = 0; im < 16; ++im) {
-                            double t = 0.5 * (gl16.x[im] + 1.0), wt = 0.5 * gl16.w[im];
+                        // u_lo < 1: split mu in [0, u_lo] and [u_lo, 1] with clustering at mu = u_lo,
+                        // where W4_tilde has a logarithmic singularity
+                        for (int im = 0; im < 32; ++im) {
+                            double t = 0.5 * (gl32.x[im] + 1.0), wt = 0.5 * gl32.w[im];
                             double s = t * t, ds = 2.0 * t * wt;
                             // [0, u_lo]: mu = u_lo * (1 - s)
                             double mu1 = u_lo * (1.0 - s), w1 = u_lo * ds;

@@ -6,7 +6,7 @@ The source is a 3D Lévy distribution in the LCMS with an arbitrary symmetric sc
 The Coulomb interaction is exact in all partial waves; the strong interaction acts in the singlet $s$-wave (effective-range expansion, default $f_0=7.82$ fm, $d_0=2.77$ fm), with the finite-range correction.
 
 This is the three-dimensional companion of the one-dimensional code [StrongCoulombFourier](https://github.com/csanadm/StrongCoulombFourier).
-Paper: M. Nagy, M. Csanád, *Three-dimensional proton–proton femtoscopy with Lévy sources: direction dependence of the final-state interaction*, in preparation.
+If you use it, please cite the papers listed under [Papers to cite](#papers-to-cite).
 
 ## The library
 
@@ -25,6 +25,16 @@ auto src   = pp3d::Source3D::with_cross_terms(4.5, 3.5, 4.2, 0.0, -4.0, 0.0, 1.4
 auto cache = calc.prepare_source(src, pp);          // once per parameter set
 double C   = calc.evaluate_lcms({Q_out, Q_side, Q_long}, cache).C;   // LCMS Q in MeV/c
 ```
+
+## Example correlation functions
+
+<img width="720" alt="3D pp correlation function along the out, side and long axes for three Lévy indices" src="paper/figures/pp3d_slices_alpha.png" />
+
+*Output of `make study` and `make figures`: $C$ along the out, side and long axes of the LCMS for $(R_{\rm out},R_{\rm side},R_{\rm long}) = (4.5, 3.5, 4.0)$ fm, $\beta_T = 0.7$, $\lambda = 0.7$ and $\alpha = 1.2$, 1.6, 2.0 (dotted: Coulomb and quantum statistics only, $\alpha = 1.6$). Along the out axis the peak sits at a larger $q$, because $k^\ast = q_{\rm out}/(2\gamma_T)$.*
+
+<img width="480" alt="Effect of the cross terms in the out-long and out-side planes" src="paper/figures/pp3d_crossterms_2d.png" />
+
+*Cross terms: $C$ for a source with $R_{\rm os}^2 = 4$ fm² and $R_{\rm ol}^2 = -6$ fm² in the $(q_{\rm out},q_{\rm long})$ plane at $q_{\rm side} = 0$ (a) and in the $(q_{\rm out},q_{\rm side})$ plane at $q_{\rm long} = 0$ (c), and its difference from the same source without cross terms (b, d). Diagonal radii $(4.5, 3.5, 4.0)$ fm, $\alpha = 1.4$, $\lambda = 0.7$, $\beta_T = 0.65$.*
 
 ## Layout
 
@@ -63,6 +73,16 @@ make clean
 - `PP3DMultipole` assumes that the source is even in each principal axis. With an emission duration ($\tau>0$) **and** cross terms this does not hold, and the result is not correct; use diagonal $\mathbf R^2$ with $\tau>0$, or `PP3DExact`.
 - `PP3DMultipole` clamps $k^\ast$ to the range given in the constructor; choose the range to cover all bins.
 - The finite-range term is reliable only above a minimal source size that depends on $\alpha$ (see the paper).
+
+## Papers to cite
+
+If you use this code, please cite:
+
+- D. Kincses, M. Nagy, M. Csanád, *Phys. Rev. C* **102**, 064912 (2020), arXiv:1912.01381
+- M. Nagy, A. Purzsa, M. Csanád, D. Kincses, *Eur. Phys. J. C* **83**, 1015 (2023), arXiv:2308.10745
+- M. Nagy, M. Csanád, D. Kincses, *Eur. Phys. J. C* **86**, 560 (2026), arXiv:2601.19626
+- M. Nagy, F. Fejes, D. Kincses, M. Csanád, arXiv:XXXX.XXXXX (one-dimensional code, [StrongCoulombFourier](https://github.com/csanadm/StrongCoulombFourier))
+- M. Nagy, M. Csanád, arXiv:XXXX.XXXXX (this code)
 
 ## License
 

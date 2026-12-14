@@ -10,10 +10,11 @@ If you use it, please cite the papers listed under [Papers to cite](#papers-to-c
 
 ## The library
 
-`include/pp_fsi_3d.hpp` is a single-header C++17 library with no external dependencies. It provides two calculators:
+`include/pp_fsi_3d.hpp` is a single-header C++17 library with no external dependencies (OpenMP is optional: compiled with `-fopenmp`, the kernel tabulation, `prepare_source()` and the binned evaluator use all cores, with the same results as the serial code). It provides:
 
-- `pp3d::PP3DMultipole` (method B): the source is expanded in spherical harmonics in its principal-axis frame, and every master integral becomes a one-dimensional integral with source-independent kernels. Use this one for fits: kernels are tabulated once, a source is prepared in a few ms, and $C$ on 8000 bins takes about 13 ms on one CPU core.
-- `pp3d::PP3DExact` (method A): direct two-dimensional Fourier-space integrals, without multipole truncation; about 0.1 s per point. Use it as a reference.
+- `pp3d::PP3DMultipole` (method B): the source is expanded in spherical harmonics in its principal-axis frame, and every master integral becomes a one-dimensional integral with source-independent kernels. Kernels are tabulated once (about 0.5 s on 4 cores), a source is prepared in 1–2 ms, and `evaluate_lcms()` takes about 1 µs per bin.
+- `pp3d::PP3DBinnedEvaluator`: method B on a fixed list of bins, for fits (see [Fitting](#fitting)).
+- `pp3d::PP3DExact` (method A): direct two-dimensional Fourier-space integrals, without multipole truncation; about 0.05 s per point. Use it as a reference.
 
 ```cpp
 #include "pp_fsi_3d.hpp"
@@ -36,11 +37,41 @@ double C   = calc.evaluate_lcms({Q_out, Q_side, Q_long}, cache).C;   // LCMS Q i
 
 *Cross terms: $C$ for a source with $R_{\rm os}^2 = 4$ fm² and $R_{\rm ol}^2 = -6$ fm² in the $(q_{\rm out},q_{\rm long})$ plane at $q_{\rm side} = 0$ (a) and in the $(q_{\rm out},q_{\rm side})$ plane at $q_{\rm long} = 0$ (c), and its difference from the same source without cross terms (b, d). Diagonal radii $(4.5, 3.5, 4.0)$ fm, $\alpha = 1.4$, $\lambda = 0.7$, $\beta_T = 0.65$.*
 
+## Fitting
+
+`pp3d::PP3DBinnedEvaluator` takes the list of LCMS bin centres and $\beta_T$ once, and then returns $C$ at all bins for one source per call, which is what a $\chi^2$ or likelihood function needs:
+
+```cpp
+pp3d::PP3DMultipole calc(2.0, 160.0, 28, 6, 32);   // k* range must cover all bins (checked)
+std::vector<pp3d::Vec3> Q = ...;                    // bin centres (Q_out, Q_side, Q_long) [MeV/c], LCMS
+pp3d::PP3DBinnedEvaluator ev(calc, Q, beta_T);      // once per fit
+
+// inside the chi^2 function:
+auto src = pp3d::Source3D::with_cross_terms(Ro, Rs, Rl, Ros2, Rol2, Rsl2, alpha, lambda, beta_T);
+pp3d::PPParams pp;                                  // f0 and d0 may be fit parameters too
+std::vector<double> C = ev.evaluate(src, pp);       // C at every bin, in the order of Q
+double chi2 = ev.chi2(src, pp, data, err, norm);    // or this, for a plain chi^2
+```
+
+What does not depend on the source is computed in the constructor ($k^\ast$ of each bin, the Coulomb factors, and $Y_{\ell m}(\hat k)$ for sources without cross terms). Bins are folded with $C(-\mathbf Q)=C(\mathbf Q)$, and, when the source has no cross terms, to $(|Q_{\rm out}|,|Q_{\rm side}|,|Q_{\rm long}|)$; the radial sums are done once per distinct $k^\ast$. The result agrees with `evaluate_lcms()` at every bin to $\sim10^{-13}$ (rounding). `make bench` checks this on $46^3 = 97\,336$ bins spanning $\pm150$ MeV/c and times it; on a 4-core machine, one call takes:
+
+| source | 1 thread | 4 threads | `evaluate_lcms()` loop, 1 thread |
+|---|---|---|---|
+| diagonal $\mathbf R^2$ | 3.1 ms | 1.1 ms | 73 ms |
+| with cross terms | 6.2 ms | 1.8 ms | 73 ms |
+
+These times include `prepare_source()`. A fit with a few thousand $\chi^2$ calls on $10^5$ bins thus takes seconds.
+
+`examples/fit3d_minuit2.cpp` is a complete Minuit2 fit driven by a small config file (`examples/configs/pp3d.cfg`): norm, $\lambda$, $\alpha$, $R_{\rm out}$, $R_{\rm side}$, $R_{\rm long}$, the cross terms, $\tau$, $f_0$ and $d_0$ can each be free or fixed. `make fit_example` makes synthetic data ($40^3$ bins with noise, `examples/make_example_data_3d.cpp`) and fits it; with $R_{\rm os}^2$ free on 27 000 bins, Migrad and Hesse take 436 calls and 0.5 s on 4 cores (3 ms per call on one), and recover the input parameters within their errors. The fitter writes data and model at every bin to `build/fit_pp3d_bins.csv`.
+
 ## Layout
 
 ```
 include/pp_fsi_3d.hpp          the library
 tests/test_pp3d.cpp            method A vs. method B accuracy checks and timing benchmark
+tests/test_binned.cpp          binned evaluator vs. evaluate_lcms() on ~10^5 bins, and timing
+examples/fit3d_minuit2.cpp     3D Minuit2 fit (config: examples/configs/pp3d.cfg)
+examples/make_example_data_3d.cpp  synthetic 3D data for the fit example
 paper/                         everything behind the figures and tables of the paper
   pp3d_physics_study.cpp       slices, approximations, cross-term maps, 3D fit test  -> data/*.csv
   run_validation_table.cpp     3D values for the coordinate-space validation        -> data/validation_cpp.csv
@@ -53,11 +84,14 @@ paper/                         everything behind the figures and tables of the p
 
 ## Building and reproducing
 
-Run from the repository root (needs `g++` or another C++17 compiler; the Python scripts need numpy, matplotlib, mpmath, and scipy for the finite-range scan):
+Run from the repository root (needs `g++` or another C++17 compiler; the Python scripts need numpy, matplotlib, mpmath, and scipy for the finite-range scan). The Makefile compiles with OpenMP (`-fopenmp`); `make OMPFLAGS=` builds without it, e.g. with a compiler that lacks it.
 
 ```
 make            # build into build/
 make test       # method A vs. B and benchmark
+make bench      # binned evaluator: agreement with evaluate_lcms() and timing
+make fit_example                 # synthetic data and its 3D Minuit2 fit (Minuit2 from ROOT: root-config on PATH)
+make fit_example MINUIT2_DIR=/path/to/standalone/minuit2   # the same with a standalone Minuit2
 make study      # paper/data/*.csv and the 3D fit test
 make validate   # coordinate-space validation (slow, a few minutes)
 make figures    # paper/figures/
@@ -71,7 +105,7 @@ make clean
 - The calculation agrees with an independent coordinate-space calculation, and its average over the direction of the relative momentum agrees with the 1D code, to a few $10^{-4}$ in $C$.
 - Near the peak of $C$ ($k^\ast\approx20$ MeV/c), the accuracy is limited to about $3\times10^{-4}$ by the quadrature of the kernels $W_3$ and $W_4$. Using the kernels of the 1D code would bring it to about $10^{-4}$.
 - `PP3DMultipole` assumes that the source is even in each principal axis. With an emission duration ($\tau>0$) **and** cross terms this does not hold, and the result is not correct; use diagonal $\mathbf R^2$ with $\tau>0$, or `PP3DExact`.
-- `PP3DMultipole` clamps $k^\ast$ to the range given in the constructor; choose the range to cover all bins.
+- `PP3DMultipole` clamps $k^\ast$ to the range given in the constructor; choose the range to cover all bins. `PP3DBinnedEvaluator` refuses bins above the range.
 - The finite-range term is reliable only above a minimal source size that depends on $\alpha$ (see the paper).
 
 ## Papers to cite

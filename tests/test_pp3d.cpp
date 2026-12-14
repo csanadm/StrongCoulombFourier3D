@@ -119,7 +119,7 @@ int main() {
     }
 
     // 5. Speed Benchmarks.
-    std::cout << "\n=== SPEED BENCHMARKS (1 CPU core) ===\n";
+    std::cout << "\n=== SPEED BENCHMARKS (per-bin evaluation on 1 core; precompute and prepare_source on all OpenMP threads) ===\n";
     // Method A: 10 points
     auto tb0 = std::chrono::high_resolution_clock::now();
     volatile double sink = 0.0;

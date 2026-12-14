@@ -5,7 +5,9 @@
 // 3D symmetric Levy-stable sources (including off-diagonal cross-terms,
 // LCMS->PCMS Lorentz boost, and finite-range correction).
 //
-// Zero external dependencies (standard C++17 only).
+// Zero external dependencies (standard C++17; OpenMP optional: compiled with -fopenmp,
+// the kernel precomputation, prepare_source() and PP3DBinnedEvaluator use all cores,
+// with the same results as the serial code).
 //
 // Implements two exact Fourier-space methods:
 //   Method A (PP3DExact): Direct un-truncated 3D Fourier-space integration:
@@ -19,6 +21,8 @@
 //     W1^(l), W2^(l), W3, W4^(l) once on a 1D k-grid, enabling ~1 ms
 //     evaluation of full 3D histograms (thousands of bins) for live 3D fitting.
 //
+// PP3DBinnedEvaluator evaluates Method B on a fixed list of 3D bins for fits.
+//
 // Also includes an independent 3D coordinate-space reference (for alpha=1, 2)
 // for direct cross-validation.
 // ============================================================================
@@ -28,7 +32,16 @@
 #include <cmath>
 #include <complex>
 #include <stdexcept>
+#include <string>
+#include <utility>
 #include <vector>
+
+#ifdef _OPENMP
+#define PP3D_PRAGMA(...) _Pragma(#__VA_ARGS__)
+#define PP3D_OMP(...) PP3D_PRAGMA(__VA_ARGS__)
+#else
+#define PP3D_OMP(...)
+#endif
 
 namespace pp3d {
 
@@ -1141,57 +1154,61 @@ public:
             Q_oct[io] = val;
         }
 
-        // Helper: project f(q * n) onto all n_modes Y_{lm} at given scalar q
-        std::vector<double> f_oct(noct);
-        auto project_f = [&](double q, std::vector<double>& flm) {
-            double qa = std::pow(q, src.alpha);
-            for (size_t io = 0; io < noct; ++io) f_oct[io] = std::exp(-qa * Q_oct[io]);
-            for (int im = 0; im < n_modes; ++im) {
-                double s = 0.0;
-                const double* yw = oct_Ylm[im].data();
-                for (size_t io = 0; io < noct; ++io) s += f_oct[io] * yw[io];
-                flm[im] = s;
-            }
-        };
-
         std::vector<std::vector<double>> I1_vals(n_modes, std::vector<double>(n_k, 0.0));
         std::vector<std::vector<double>> dI2_vals(n_modes, std::vector<double>(n_k, 0.0));
         std::vector<double> I3_vals(n_k, 0.0);
         std::vector<std::vector<cplx>> I4_vals(n_modes, std::vector<cplx>(n_k, {0.0, 0.0}));
 
-        std::vector<double> flm_lo(n_modes), flm_hi(n_modes), flm_2k(n_modes);
         const double sqrt4pi = std::sqrt(4.0 * PI);
 
-        for (int ik = 0; ik < n_k; ++ik) {
-            double k = k_nodes[ik];
-            project_f(2.0 * k, flm_2k);
-            double i3_acc = 0.0;
-            for (int ix = 0; ix < n_x; ++ix) {
-                double x = x_nodes[ix], wx = x_weights[ix];
-                project_f(2.0 * k * x, flm_lo);
-                project_f(2.0 * k / x, flm_hi);
-
-                // I3 uses f_s = flm[0] / sqrt(4*pi)
-                double fs_lo = flm_lo[0] / sqrt4pi;
-                double fs_hi = flm_hi[0] / sqrt4pi;
-                i3_acc += wx * (fs_lo * W3_lo[ik][ix] + fs_hi * W3_hi[ik][ix]);
-
+        PP3D_OMP(omp parallel)
+        {
+            // Helper (one per thread): project f(q * n) onto all n_modes Y_{lm} at given scalar q
+            std::vector<double> f_oct(noct);
+            auto project_f = [&](double q, std::vector<double>& flm) {
+                double qa = std::pow(q, src.alpha);
+                for (size_t io = 0; io < noct; ++io) f_oct[io] = std::exp(-qa * Q_oct[io]);
                 for (int im = 0; im < n_modes; ++im) {
-                    int il = modes[im].first / 2;
-                    double f_lo = flm_lo[im];
-                    double f_hi = flm_hi[im];
-                    double f_lo_sub = (im == 0) ? (f_lo - sqrt4pi) : f_lo;
-                    double f_hi_sub = (im == 0) ? (f_hi - sqrt4pi) : f_hi;
-                    I1_vals[im][ik] += wx * (f_lo_sub * W1_lo[ik][il][ix] + f_hi_sub * W1_hi[ik][il][ix]);
-
-                    double g2k = flm_2k[im];
-                    dI2_vals[im][ik] += wx * ((f_lo * W2_lo[ik][il][ix] - g2k * W2_lo[ik][0][ix])
-                                            + (f_hi * W2_hi[ik][il][ix] - g2k * W2_hi[ik][0][ix]));
-
-                    I4_vals[im][ik] += wx * (f_lo * W4_lo[ik][il][ix] + f_hi * W4_hi[ik][il][ix]);
+                    double s = 0.0;
+                    const double* yw = oct_Ylm[im].data();
+                    for (size_t io = 0; io < noct; ++io) s += f_oct[io] * yw[io];
+                    flm[im] = s;
                 }
+            };
+            std::vector<double> flm_lo(n_modes), flm_hi(n_modes), flm_2k(n_modes);
+
+            PP3D_OMP(omp for schedule(dynamic))
+            for (int ik = 0; ik < n_k; ++ik) {
+                double k = k_nodes[ik];
+                project_f(2.0 * k, flm_2k);
+                double i3_acc = 0.0;
+                for (int ix = 0; ix < n_x; ++ix) {
+                    double x = x_nodes[ix], wx = x_weights[ix];
+                    project_f(2.0 * k * x, flm_lo);
+                    project_f(2.0 * k / x, flm_hi);
+
+                    // I3 uses f_s = flm[0] / sqrt(4*pi)
+                    double fs_lo = flm_lo[0] / sqrt4pi;
+                    double fs_hi = flm_hi[0] / sqrt4pi;
+                    i3_acc += wx * (fs_lo * W3_lo[ik][ix] + fs_hi * W3_hi[ik][ix]);
+
+                    for (int im = 0; im < n_modes; ++im) {
+                        int il = modes[im].first / 2;
+                        double f_lo = flm_lo[im];
+                        double f_hi = flm_hi[im];
+                        double f_lo_sub = (im == 0) ? (f_lo - sqrt4pi) : f_lo;
+                        double f_hi_sub = (im == 0) ? (f_hi - sqrt4pi) : f_hi;
+                        I1_vals[im][ik] += wx * (f_lo_sub * W1_lo[ik][il][ix] + f_hi_sub * W1_hi[ik][il][ix]);
+
+                        double g2k = flm_2k[im];
+                        dI2_vals[im][ik] += wx * ((f_lo * W2_lo[ik][il][ix] - g2k * W2_lo[ik][0][ix])
+                                                + (f_hi * W2_hi[ik][il][ix] - g2k * W2_hi[ik][0][ix]));
+
+                        I4_vals[im][ik] += wx * (f_lo * W4_lo[ik][il][ix] + f_hi * W4_hi[ik][il][ix]);
+                    }
+                }
+                I3_vals[ik] = i3_acc;
             }
-            I3_vals[ik] = i3_acc;
         }
 
         // Convert node values to Chebyshev coefficients
@@ -1305,6 +1322,7 @@ private:
         auto gl20 = make_gauss_legendre(20);
         auto gl24 = make_gauss_legendre(24);
 
+        PP3D_OMP(omp parallel for schedule(dynamic))
         for (int ik = 0; ik < n_k; ++ik) {
             double k = k_nodes[ik];
             double eta = 1.0 / (k * A_BOHR_PP);
@@ -1498,6 +1516,364 @@ private:
                 }
             }
         }
+    }
+};
+
+// ============================================================================
+// 10. Binned evaluator for 3D fits
+//     Evaluates C at a fixed list of LCMS bin centres for one source per call (one call
+//     per chi^2 or likelihood evaluation). What does not change during a fit is computed
+//     once, in the constructor: k* of each bin, its Chebyshev argument, the Coulomb factors
+//     A_c, N, h(eta), and Y_lm(k_hat) for sources whose R^2_PCMS is diagonal. A call then
+//     costs one prepare_source(), the radial Chebyshev sums once per distinct k* (on a
+//     regular grid many bins share k*), and one short loop over the bins (OpenMP-parallel).
+//     Bins are folded with C(-Q) = C(Q) and, when the LCMS source has no cross terms, with
+//     C(Q_out, Q_side, Q_long) = C(|Q_out|, |Q_side|, |Q_long|).
+//     f0 and d0 enter per call (PPParams argument), so they can be fit parameters too.
+//     The results agree with PP3DMultipole::evaluate_lcms() bin by bin to rounding (~1e-13:
+//     evaluate_lcms() itself changes that much when k* changes by one unit in the last place).
+//     The PP3DMultipole passed to the constructor must outlive the evaluator.
+// ============================================================================
+class PP3DBinnedEvaluator {
+public:
+    PP3DBinnedEvaluator(const PP3DMultipole& mp, const std::vector<Vec3>& Q_lcms_mev, double beta_T)
+        : mp_(mp), beta_T_(beta_T), n_bins_(Q_lcms_mev.size())
+    {
+        if (!(beta_T >= 0.0 && beta_T < 1.0))
+            throw std::invalid_argument("PP3DBinnedEvaluator: beta_T must be in [0, 1)");
+        if (mp.n_k > MAX_NK)
+            throw std::invalid_argument("PP3DBinnedEvaluator: n_k of the PP3DMultipole is too large");
+        n_modes_ = mp.n_modes;
+        n_cols_ = 4 * n_modes_ + 1;               // I1, dI2, Re I4, Im I4 per mode, and I3
+        n_cols_pad_ = (n_cols_ + 3) / 4 * 4;
+        if (n_cols_pad_ > MAX_COLS)
+            throw std::invalid_argument("PP3DBinnedEvaluator: Lmax of the PP3DMultipole is too large");
+
+        // Normalisation of the real Y_lm, computed exactly as in real_Ylm()
+        ylm_norm_.resize(n_modes_);
+        for (int im = 0; im < n_modes_; ++im) {
+            auto [l, m] = mp.modes[im];
+            double ratio = 1.0;
+            for (int k = l - m + 1; k <= l + m; ++k) ratio /= double(k);
+            ylm_norm_[im] = (m == 0) ? std::sqrt((2 * l + 1) / (4.0 * PI))
+                                     : std::sqrt((2 * l + 1) / (2.0 * PI) * ratio);
+        }
+
+        build_set(Q_lcms_mev, false, pm_, map_pm_);
+        build_set(Q_lcms_mev, true, oct_, map_oct_);
+    }
+
+    // C at every bin, in the order of the bins given to the constructor
+    void evaluate(const Source3D& src, const PPParams& pp, std::vector<double>& C) const {
+        if (src.beta_T != beta_T_)
+            throw std::invalid_argument("PP3DBinnedEvaluator: the source's beta_T differs from the one given to the constructor");
+        const Mat3& R = src.R2_lcms;
+        const bool octant = R[0][1] == 0.0 && R[0][2] == 0.0 && R[1][2] == 0.0 &&
+                            R[1][0] == 0.0 && R[2][0] == 0.0 && R[2][1] == 0.0;
+        const BinSet& S = octant ? oct_ : pm_;
+        const std::vector<size_t>& map = octant ? map_oct_ : map_pm_;
+
+        const auto cache = mp_.prepare_source(src, pp);
+
+        // Chebyshev coefficients as one row of n_cols_pad_ columns per order j
+        const int n_k = mp_.n_k, nm = n_modes_, ncp = n_cols_pad_;
+        std::vector<double> coef(size_t(n_k) * ncp, 0.0);
+        for (int j = 0; j < n_k; ++j) {
+            double* row = coef.data() + size_t(j) * ncp;
+            for (int im = 0; im < nm; ++im) {
+                row[im] = cache.c_I1[im][j];
+                row[nm + im] = cache.c_dI2[im][j];
+                row[2 * nm + im] = cache.c_I4[im][j].real();
+                row[3 * nm + im] = cache.c_I4[im][j].imag();
+            }
+            row[4 * nm] = cache.c_I3[j];
+        }
+
+        bool V_identity = true;
+        for (int i = 0; i < 3; ++i)
+            for (int j = 0; j < 3; ++j)
+                if (cache.V_T[i][j] != (i == j ? 1.0 : 0.0)) V_identity = false;
+
+        Params P;
+        P.V_identity = V_identity;
+        P.V_T = cache.V_T;
+        P.M = src.R2_pcms();
+        P.half_alpha = 0.5 * src.alpha;
+        P.alpha = src.alpha;
+        P.has_tau = (src.tau_lcms > 0.0 && src.beta_T > 0.0);
+        P.tau_scale = src.gamma_T() * src.beta_T * src.tau_lcms;
+        P.lambda = src.lambda;
+        P.inv_f0 = 1.0 / pp.f0;
+        P.d0 = pp.d0;
+        P.c_fr = pp.include_finite_range ? (-PI * cache.D0 * pp.d0) : 0.0;
+
+        // Radial Chebyshev sums at each distinct |k|
+        std::vector<double> rad(S.zu.size() * size_t(ncp));
+        const long nz = long(S.zu.size());
+        PP3D_OMP(omp parallel for schedule(static))
+        for (long i = 0; i < nz; ++i) radial_sums(S.zu[size_t(i)], coef.data(), rad.data() + size_t(i) * ncp);
+        P.rad = rad.data();
+
+        std::vector<double> Cu(S.n);
+        const long n = long(S.n);
+        PP3D_OMP(omp parallel for schedule(static))
+        for (long i = 0; i < n; ++i) Cu[size_t(i)] = eval_one(S, size_t(i), P);
+
+        C.resize(n_bins_);
+        for (size_t b = 0; b < n_bins_; ++b) C[b] = Cu[map[b]];
+    }
+
+    std::vector<double> evaluate(const Source3D& src, const PPParams& pp) const {
+        std::vector<double> C;
+        evaluate(src, pp, C);
+        return C;
+    }
+
+    // chi^2 = sum over bins with err > 0 of ((data - norm * C) / err)^2
+    double chi2(const Source3D& src, const PPParams& pp, const std::vector<double>& data,
+                const std::vector<double>& err, double norm = 1.0) const {
+        if (data.size() != n_bins_ || err.size() != n_bins_)
+            throw std::invalid_argument("PP3DBinnedEvaluator::chi2: data and err must have one entry per bin");
+        std::vector<double> C;
+        evaluate(src, pp, C);
+        double s = 0.0;
+        for (size_t b = 0; b < n_bins_; ++b) {
+            if (!(err[b] > 0.0)) continue;
+            double r = (data[b] - norm * C[b]) / err[b];
+            s += r * r;
+        }
+        return s;
+    }
+
+    size_t n_bins() const { return n_bins_; }
+    // Number of distinct points evaluated per call: with cross terms (folded by C(-Q) = C(Q))
+    // and without them (folded to |Q_out|, |Q_side|, |Q_long|)
+    size_t n_points_with_cross_terms() const { return pm_.n; }
+    size_t n_points_without_cross_terms() const { return oct_.n; }
+    // Bins with 0 < k* < k_min of the PP3DMultipole: they get the multipole terms at k_min
+    // (their C is close to 1 - lambda there, as A_c is small)
+    size_t n_below_kmin() const { return n_below_kmin_; }
+    double kstar_max_mev() const { return kstar_max_ * HBARC; }
+    // Number of distinct k* among those points (the radial sums are done once per k*)
+    size_t n_distinct_kstar_with_cross_terms() const { return pm_.zu.size(); }
+    size_t n_distinct_kstar_without_cross_terms() const { return oct_.zu.size(); }
+
+private:
+    static constexpr int MAX_NK = 64;
+    static constexpr int MAX_COLS = 128;
+
+    struct BinSet {
+        size_t n = 0;
+        std::vector<double> kx, ky, kz, k;      // PCMS k [fm^-1] and |k|
+        std::vector<size_t> iz;                 // index of the bin's |k| among the distinct ones
+        std::vector<double> zu;                 // Chebyshev argument of each distinct |k|
+        std::vector<double> Ydiag;              // [n * n_modes]: Y_lm(k_hat) for a diagonal R^2_PCMS
+        std::vector<double> Ac, g, hterm;       // A_c, exp(pi eta/2) A_c, (2/a_B) h(eta)
+        std::vector<cplx> Nc;                   // conj(N)
+    };
+
+    struct Params {
+        const double* rad = nullptr;            // radial sums [distinct |k|][column]
+        bool V_identity = true;
+        Mat3 V_T{};
+        Mat3 M{};
+        double half_alpha = 1.0, alpha = 2.0;
+        bool has_tau = false;
+        double tau_scale = 0.0;
+        double lambda = 1.0, inv_f0 = 0.0, d0 = 0.0, c_fr = 0.0;
+    };
+
+    const PP3DMultipole& mp_;
+    double beta_T_;
+    size_t n_bins_;
+    int n_modes_ = 0, n_cols_ = 0, n_cols_pad_ = 0;
+    std::vector<double> ylm_norm_;
+    BinSet pm_, oct_;
+    std::vector<size_t> map_pm_, map_oct_;
+    size_t n_below_kmin_ = 0;
+    double kstar_max_ = 0.0;
+
+    static long long quantize(double q) { return std::llround(q * 1e9); }  // 1e-9 MeV/c
+
+    void build_set(const std::vector<Vec3>& Q, bool octant, BinSet& S, std::vector<size_t>& map) {
+        Source3D kin;
+        kin.beta_T = beta_T_;
+        std::vector<std::pair<std::array<long long, 3>, size_t>> keys(Q.size());
+        std::vector<Vec3> rep(Q.size());
+        for (size_t b = 0; b < Q.size(); ++b) {
+            Vec3 q = Q[b];
+            if (octant) {
+                for (double& c : q) c = std::abs(c);
+            } else {
+                for (int c = 0; c < 3; ++c) {
+                    long long kc = quantize(q[c]);
+                    if (kc == 0) continue;
+                    if (kc < 0) { q[0] = -q[0]; q[1] = -q[1]; q[2] = -q[2]; }
+                    break;
+                }
+            }
+            rep[b] = q;
+            keys[b] = {{{quantize(q[0]), quantize(q[1]), quantize(q[2])}}, b};
+        }
+        std::sort(keys.begin(), keys.end());
+        map.assign(Q.size(), 0);
+        std::vector<size_t> first;
+        for (size_t i = 0; i < keys.size(); ++i) {
+            if (i == 0 || keys[i].first != keys[i - 1].first) first.push_back(keys[i].second);
+            map[keys[i].second] = first.size() - 1;
+        }
+
+        S.n = first.size();
+        S.kx.resize(S.n); S.ky.resize(S.n); S.kz.resize(S.n); S.k.resize(S.n);
+        std::vector<double> z_of(S.n, -1.0);
+        S.Ydiag.assign(S.n * size_t(n_modes_), 0.0);
+        S.Ac.resize(S.n); S.g.resize(S.n); S.hterm.resize(S.n); S.Nc.resize(S.n);
+        const double ln_lo = mp_.ln_k_min, ln_hi = mp_.ln_k_max;
+        size_t below = 0;
+        double kmax_seen = 0.0;
+        for (size_t u = 0; u < S.n; ++u) {
+            const Vec3 kv = kin.k_pcms_from_Q_lcms(rep[first[u]]);
+            const double k = std::sqrt(kv[0] * kv[0] + kv[1] * kv[1] + kv[2] * kv[2]);
+            S.kx[u] = kv[0]; S.ky[u] = kv[1]; S.kz[u] = kv[2]; S.k[u] = k;
+            kmax_seen = std::max(kmax_seen, k);
+            if (k == 0.0) {   // Q = 0: C = 1 - lambda (A_c -> 0)
+                S.Ac[u] = 0.0; S.g[u] = 0.0; S.hterm[u] = 0.0; S.Nc[u] = 0.0;
+                continue;
+            }
+            if (k < mp_.k_min) ++below;
+            double z = (2.0 * std::log(k) - (ln_lo + ln_hi)) / (ln_hi - ln_lo);
+            z_of[u] = std::clamp(z, -1.0, 1.0);
+            const Vec3 khat = {kv[0] / k, kv[1] / k, kv[2] / k};
+            for (int im = 0; im < n_modes_; ++im)
+                S.Ydiag[u * n_modes_ + im] = real_Ylm(mp_.modes[im].first, mp_.modes[im].second, khat);
+            // Coulomb factors, written so that they do not overflow at small k
+            const double eta = 1.0 / (k * A_BOHR_PP);
+            const double tpe = 2.0 * PI * eta;
+            const double den = -std::expm1(-tpe);
+            S.Ac[u] = tpe * std::exp(-tpe) / den;
+            S.g[u] = tpe * std::exp(-0.75 * tpe) / den;          // exp(pi eta / 2) A_c
+            const cplx gamma_1mieta = cgamma(cplx(1.0, -eta));
+            S.Nc[u] = std::conj(std::exp(-0.5 * PI * eta) * std::conj(gamma_1mieta));
+            const double h_eta = cdigamma(cplx(1.0, eta)).real() - std::log(eta);
+            S.hterm[u] = (2.0 / A_BOHR_PP) * h_eta;
+        }
+        // distinct |k| (to 1e-15 in the Chebyshev argument, i.e. to rounding)
+        std::vector<std::pair<long long, size_t>> zk(S.n);
+        for (size_t u = 0; u < S.n; ++u) zk[u] = {std::llround(z_of[u] * 1e15), u};
+        std::sort(zk.begin(), zk.end());
+        S.iz.assign(S.n, 0);
+        S.zu.clear();
+        for (size_t i = 0; i < zk.size(); ++i) {
+            if (i == 0 || zk[i].first != zk[i - 1].first) S.zu.push_back(z_of[zk[i].second]);
+            S.iz[zk[i].second] = S.zu.size() - 1;
+        }
+        if (octant) return;   // the counts are the same for both sets
+        n_below_kmin_ = below;
+        kstar_max_ = kmax_seen;
+        if (kmax_seen > mp_.k_max * (1.0 + 1e-12))
+            throw std::invalid_argument("PP3DBinnedEvaluator: a bin has k* = " + std::to_string(kmax_seen * HBARC) +
+                                        " MeV/c, above k_max = " + std::to_string(mp_.k_max * HBARC) +
+                                        " MeV/c of the PP3DMultipole; construct it with a larger k_max");
+    }
+
+    // All orthonormal real Y_lm (even l <= Lmax, even m >= 0) at the unit vector u, in the
+    // order of PP3DMultipole::modes (the same functions as real_Ylm())
+    void ylm_all(const Vec3& u, double* Y) const {
+        const int Lmax = mp_.Lmax;
+        const double x = std::clamp(u[2], -1.0, 1.0);
+        const double s2 = std::max(0.0, (1.0 - x) * (1.0 + x));
+        const double rxy = std::hypot(u[0], u[1]);
+        const double cp = rxy > 0.0 ? u[0] / rxy : 1.0, sp = rxy > 0.0 ? u[1] / rxy : 0.0;
+        const double c2p = cp * cp - sp * sp, s2p = 2.0 * cp * sp;   // cos(2 phi), sin(2 phi)
+        double cm = 1.0, sm = 0.0;   // cos(m phi), sin(m phi)
+        double pmm = 1.0;            // P_m^m = (2m-1)!! sin^m(theta), no Condon-Shortley phase
+        for (int m = 0; m <= Lmax; m += 2) {
+            if (m > 0) {
+                pmm *= double((2 * m - 3) * (2 * m - 1)) * s2;
+                const double cn = cm * c2p - sm * s2p;
+                sm = sm * c2p + cm * s2p;
+                cm = cn;
+            }
+            double p2 = pmm, p1 = x * (2 * m + 1) * pmm;
+            int idx = (m / 2) * (m / 2 + 1) / 2 + m / 2;            // mode (l = m, m)
+            Y[idx] = ylm_norm_[idx] * pmm * cm;
+            for (int l = m + 2; l <= Lmax; ++l) {
+                const double p = (x * (2 * l - 1) * p1 - (l + m - 1) * p2) / (l - m);
+                p2 = p1; p1 = p;
+                if (l % 2 == 0) {
+                    idx = (l / 2) * (l / 2 + 1) / 2 + m / 2;
+                    Y[idx] = ylm_norm_[idx] * p * cm;
+                }
+            }
+        }
+    }
+
+    // Chebyshev sums of all radial coefficients (rows of coef, one row per order j) at z
+    void radial_sums(double z, const double* coef, double* acc) const {
+        const int n_k = mp_.n_k, ncp = n_cols_pad_;
+        for (int c = 0; c < ncp; ++c) acc[c] = 0.0;
+        double tm2 = 1.0, tm1 = z;
+        for (int j = 0; j < n_k; ++j) {
+            double t;
+            if (j == 0) t = 1.0;
+            else if (j == 1) t = z;
+            else { t = 2.0 * z * tm1 - tm2; tm2 = tm1; tm1 = t; }
+            const double* row = coef + size_t(j) * ncp;
+            for (int c = 0; c < ncp; ++c) acc[c] += row[c] * t;
+        }
+    }
+
+    double eval_one(const BinSet& S, size_t u, const Params& P) const {
+        const double k = S.k[u];
+        if (k == 0.0) return 1.0 - P.lambda;
+        const int nm = n_modes_;
+        const double* acc = P.rad + S.iz[u] * size_t(n_cols_pad_);
+
+        // Y_lm of k_hat in the principal-axis frame
+        double Ybuf[MAX_COLS];
+        const double* Y;
+        if (P.V_identity) {
+            Y = S.Ydiag.data() + u * nm;
+        } else {
+            const Vec3 khat = {S.kx[u] / k, S.ky[u] / k, S.kz[u] / k};
+            const Mat3& V = P.V_T;
+            const Vec3 kp = {
+                V[0][0] * khat[0] + V[0][1] * khat[1] + V[0][2] * khat[2],
+                V[1][0] * khat[0] + V[1][1] * khat[1] + V[1][2] * khat[2],
+                V[2][0] * khat[0] + V[2][1] * khat[1] + V[2][2] * khat[2]
+            };
+            ylm_all(kp, Ybuf);
+            Y = Ybuf;
+        }
+        double I1 = 1.0, dI2 = 0.0;
+        cplx I4(0.0, 0.0);
+        for (int im = 0; im < nm; ++im) {
+            I1 += Y[im] * acc[im];
+            dI2 += Y[im] * acc[nm + im];
+            I4 += Y[im] * cplx(acc[2 * nm + im], acc[3 * nm + im]);
+        }
+        const double I3 = acc[4 * nm];
+
+        // Exact free exchange term f(2k)
+        const Vec3 q = {2.0 * S.kx[u], 2.0 * S.ky[u], 2.0 * S.kz[u]};
+        double quad = 0.0;
+        for (int i = 0; i < 3; ++i)
+            for (int j = 0; j < 3; ++j)
+                quad += q[i] * P.M[i][j] * q[j];
+        double arg = std::pow(std::max(0.0, quad), P.half_alpha);
+        if (P.has_tau) arg += std::pow(std::abs(P.tau_scale * q[0]), P.alpha);
+        const double I2 = std::exp(-arg) + dI2;
+
+        // Strong amplitude and the master formula
+        const double Ac = S.Ac[u], gk = S.g[u];
+        const cplx inv_fc(P.inv_f0 + 0.5 * P.d0 * k * k - S.hterm[u], -k * Ac);
+        const cplx fc = cplx(1.0) / inv_fc;
+        const double fc2 = std::norm(fc);
+        const double c_coul = Ac * (I1 - 0.5 * I2);
+        const double c_I4 = 2.0 * k * gk * (cplx(0.0, 1.0) * S.Nc[u] * std::conj(fc) * I4).real();
+        const double c_I3 = 2.0 * k * k * gk * gk * fc2 * I3;
+        const double c_fr = P.c_fr * Ac * fc2;
+        return 1.0 - P.lambda + P.lambda * (c_coul + c_I4 + c_I3 + c_fr);
     }
 };
 

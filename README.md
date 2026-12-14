@@ -62,6 +62,12 @@ What does not depend on the source is computed in the constructor ($k^\ast$ of e
 
 These times include `prepare_source()`. A fit with a few thousand $\chi^2$ calls on $10^5$ bins thus takes seconds.
 
+**Number of threads.** A call is only about a millisecond of work, split evenly among the threads, and it ends when the slowest thread finishes. Using every logical CPU can therefore be slower than using fewer: hyperthreads share a core, efficiency cores are slower, and any other load on the machine stalls one thread and with it the whole call. On a machine with 20 logical CPUs, the fit example below took 2.9 ms per call on 1 thread, 0.74 ms on 12 threads, and 2.3–7 ms on all 20. Try a few values: set `threads` in the fit config, or `OMP_NUM_THREADS` for any program, e.g.
+
+```
+for n in 1 4 8 12 16; do OMP_NUM_THREADS=$n ./build/fit3d_minuit2 examples/configs/pp3d.cfg | grep "per call"; done
+```
+
 `examples/fit3d_minuit2.cpp` is a complete Minuit2 fit driven by a small config file (`examples/configs/pp3d.cfg`): norm, $\lambda$, $\alpha$, $R_{\rm out}$, $R_{\rm side}$, $R_{\rm long}$, the cross terms, $\tau$, $f_0$ and $d_0$ can each be free or fixed. `make fit_example` makes synthetic data ($40^3$ bins with noise, `examples/make_example_data_3d.cpp`) and fits it; with $R_{\rm os}^2$ free on 27 000 bins, Migrad and Hesse take 436 calls and 0.5 s on 4 cores (3 ms per call on one), and recover the input parameters within their errors. The fitter writes data and model at every bin to `build/fit_pp3d_bins.csv`.
 
 ## Layout

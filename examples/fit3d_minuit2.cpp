@@ -13,6 +13,8 @@
 //   fit_max       MeV/c: fit the bins with |Q_out|, |Q_side|, |Q_long| <= fit_max (default: all)
 //   finite_range  1/0: the d0 term of the master formula (default 1)
 //   lmax, n_k, n_x  multipole settings (defaults 6, 28, 32)
+//   threads       number of OpenMP threads; 0 or absent: the OpenMP default (all logical
+//                 CPUs, or OMP_NUM_THREADS). Fewer can be faster, see the README.
 //   output        prefix of the output file (default fit_pp3d)
 //   Parameters:   <name> = start [step] [min max] [fixed]
 //     Without min max the default limits apply (lambda 0..1, alpha 0.5..2, Ro, Rs, Rl
@@ -97,7 +99,8 @@ Config read_config(const std::string& path) {
     std::ifstream in(path);
     if (!in) throw std::runtime_error("cannot open config file " + path);
     Config cfg;
-    const std::vector<std::string> global = {"data", "beta_T", "fit_max", "finite_range", "lmax", "n_k", "n_x", "output"};
+    const std::vector<std::string> global = {"data", "beta_T", "fit_max", "finite_range", "lmax", "n_k", "n_x",
+                                             "threads", "output"};
     std::string line;
     int ln = 0;
     while (std::getline(in, line)) {
@@ -214,6 +217,7 @@ int main(int argc, char** argv) {
         const int lmax = std::stoi(cfg.get("lmax", "6"));
         const int n_k = std::stoi(cfg.get("n_k", "28"));
         const int n_x = std::stoi(cfg.get("n_x", "32"));
+        const int threads = std::stoi(cfg.get("threads", "0"));
         const std::string output = cfg.get("output", "fit_pp3d");
         const std::string data_path = cfg.get("data", "");
         if (data_path.empty()) throw std::runtime_error("config: 'data' is missing");
@@ -231,7 +235,10 @@ int main(int argc, char** argv) {
         }
         const double k_max_mev = std::max(160.0, std::ceil(1.01 * kstar_max));
 #ifdef _OPENMP
+        if (threads > 0) omp_set_num_threads(threads);
         std::printf("OpenMP threads: %d\n", omp_get_max_threads());
+#else
+        if (threads > 1) std::printf("Note: built without OpenMP, running on one thread\n");
 #endif
         auto t0 = Clock::now();
         PP3DMultipole mp(2.0, k_max_mev, n_k, lmax, n_x);

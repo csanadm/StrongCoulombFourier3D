@@ -362,7 +362,7 @@ inline double hyp2f1_conj_c1(double eta, double z) {
     return S0 + w * pre * sum;
 }
 
-// W3(eta, xi) in the Nicholson-type single-integral form (PLB draft, Eq. (W3)):
+// W3(eta, xi) in the Nicholson-type single-integral form of the 1D paper (Nagy, Fejes, Kincses, Csanad):
 //   W3 = (2 e^{-pi eta}/pi) int_0^{pi/2} dtheta Q_eta(xi tan theta),
 //   Q_eta(p) = e^{2 eta arctan p} 2F1(-i eta, i eta; 1; p^2/(1+p^2)).
 // The integrand is smooth (a w ln w endpoint term at theta = pi/2); 32 Gauss points give ~1e-7.

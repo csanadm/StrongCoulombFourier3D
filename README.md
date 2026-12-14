@@ -129,10 +129,10 @@ make clean
 
 If you use this code, please cite:
 
-- D. Kincses, M. Nagy, M. Csanád, *Phys. Rev. C* **102**, 064912 (2020), arXiv:1912.01381 [StrongCoulombLevyBEC](https://github.com/csanadm/StrongCoulombLevyBEC)
-- M. Nagy, A. Purzsa, M. Csanád, D. Kincses, *Eur. Phys. J. C* **83**, 1015 (2023), arXiv:2308.10745 [CoulCorrLevyIntegral](https://github.com/csanadm/CoulCorrLevyIntegral/)
-- M. Nagy, M. Csanád, D. Kincses, *Eur. Phys. J. C* **86**, 560 (2026), arXiv:2601.19626 [FemtoLevy3D](https://github.com/csanadm/FemtoLevy3D)
-- M. Nagy, F. Fejes, D. Kincses, M. Csanád, arXiv:XXXX.XXXXX (one-dimensional code, [StrongCoulombFourier](https://github.com/csanadm/StrongCoulombFourier))
+- D. Kincses, M. Nagy, M. Csanád, *Phys. Rev. C* **102**, 064912 (2020), arXiv:1912.01381, (numerical, "brute-force" version of this calculation, [StrongCoulombLevyBEC](https://github.com/csanadm/StrongCoulombLevyBEC))
+- M. Nagy, A. Purzsa, M. Csanád, D. Kincses, *Eur. Phys. J. C* **83**, 1015 (2023), arXiv:2308.10745, (1D and Coulomb-only predecessor of this code, [CoulCorrLevyIntegral](https://github.com/csanadm/CoulCorrLevyIntegral/))
+- M. Nagy, M. Csanád, D. Kincses, *Eur. Phys. J. C* **86**, 560 (2026), arXiv:2601.19626 (Coulomb-only "predecessor" of this code, [FemtoLevy3D](https://github.com/csanadm/FemtoLevy3D))
+- M. Nagy, F. Fejes, D. Kincses, M. Csanád, arXiv:XXXX.XXXXX (1D "predecessor" of this code, [StrongCoulombFourier](https://github.com/csanadm/StrongCoulombFourier))
 - M. Nagy, M. Csanád, arXiv:XXXX.XXXXX (this code)
 
 ## License

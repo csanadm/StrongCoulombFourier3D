@@ -4,6 +4,6 @@ Source case          | max|A-coord| | max|B(L6)-coord| | max|B(L8)-coord| | max|
 Spherical_Gauss      |     1.66e-05 |         2.72e-06 |         2.72e-06 |     1.93e-05 |     1.93e-05
 Spherical_Cauchy     |     1.83e-03 |         1.84e-03 |         1.84e-03 |     7.89e-06 |     7.89e-06
 Boosted3D_Gauss      |     3.27e-05 |         6.97e-04 |         1.62e-04 |     6.95e-04 |     1.64e-04
-Boosted3D_Cauchy     |     3.06e-03 |         3.06e-03 |         3.06e-03 |     4.81e-05 |     1.75e-05
-CrossTerm_Gauss      |     3.31e-05 |         1.45e-04 |         6.59e-05 |     1.47e-04 |     6.83e-05
-CrossTerm_Cauchy     |     3.53e-03 |         3.51e-03 |         3.53e-03 |     8.14e-05 |     2.42e-05
+Boosted3D_Cauchy     |     3.06e-03 |         3.06e-03 |         3.06e-03 |     4.81e-05 |     1.74e-05
+CrossTerm_Gauss      |     3.31e-05 |         1.45e-04 |         6.59e-05 |     1.47e-04 |     6.84e-05
+CrossTerm_Cauchy     |     3.53e-03 |         3.51e-03 |         3.53e-03 |     8.16e-05 |     2.44e-05

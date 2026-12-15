@@ -230,8 +230,8 @@ for k_mev in (10.0, 20.0, 40.0):
                 print(f"{sname:<22} {k_mev:4.0f} {ax:>4} {ip:3d} | {dC0:10.2e} {dC[2]:10.2e} {dC[4]:10.2e}")
 with open("data/fr_lge2_3d.csv", "w") as f:
     f.write("source,k_mev,khat_axis,potential,dC_l0,dC_l2,dC_l4\n")
-    for r in fr_rows:
-        f.write(f"{r[0]},{r[1]:.0f},{r[2]},{r[3]},{r[4]:.4e},{r[5]:.4e},{r[6]:.4e}\n")
+    for r in fr_rows:   # source names contain commas, so they are quoted
+        f.write(f"\"{r[0]}\",{r[1]:.0f},{r[2]},{r[3]},{r[4]:.4e},{r[5]:.4e},{r[6]:.4e}\n")
 for sname, _, _ in fr_sources:
     sub = [r for r in fr_rows if r[0] == sname]
     print(f"  {sname}: max |dC(l=2)| = {max(abs(r[5]) for r in sub):.1e}, max |dC(l=4)| = {max(abs(r[6]) for r in sub):.1e}")

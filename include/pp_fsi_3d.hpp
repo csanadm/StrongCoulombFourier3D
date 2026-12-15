@@ -19,7 +19,8 @@
 //   Method B (PP3DMultipole): spherical-harmonic decomposition in the principal-axis
 //     frame of R^2_PCMS (even l <= Lmax, even m >= 0), keeping the free exchange term
 //     f(2k) exact. The 1D kernels W1^(l), W2^(l), W3, W4^(l) are tabulated once on a
-//     Chebyshev grid in ln k; a source then costs ~2 ms (prepare_source) and C costs
+//     Chebyshev grid in ln k (W4^(l) from one s-integral for all l, with the mu-integral
+//     done analytically: eval_W4_multipole); a source then costs ~2 ms (prepare_source) and C costs
 //     ~1 us per bin. Truncation at Lmax is the only approximation: see the README for the
 //     accuracy as a function of the anisotropy of the source.
 //
@@ -493,6 +494,148 @@ inline cplx eval_W4(double eta, double u, const GLRule& gl16) {
 
 inline cplx eval_W4_tilde(double eta, double u, double mu, const GLRule& gl16) {
     return eval_M_eta(eta, u, -mu, gl16) - eval_M_eta(eta, u, mu, gl16);
+}
+
+// ----------------------------------------------------------------------------
+// Multipole kernels W4^(l)(eta, xi), l = 0, 2, ..., Lmax, from ONE s-integral.
+//
+// In the 2D formula for I4 the mu-integral of P_l(mu) can be done before the s-integral:
+//   W4^(l)(eta, xi) = int_0^inf ds (1 + i/s)^{i eta} d/ds [ (A/xi)^{i eta} Pi_l(zeta) ],
+//   A = s^2 + xi^2,   zeta = xi + (s^2 + i s)/xi   (Im zeta > 0),
+//   Pi_l(zeta) = int_{-1}^{1} dmu P_l(mu) (zeta - mu)^{-1 - i eta}.
+// Pi_l is a Legendre function of the second kind of order i eta, up to a factor:
+//   Pi_l = 2 e^{pi eta} / Gamma(1 + i eta) (zeta^2 - 1)^{-i eta/2} Q_l^{i eta}(zeta).
+// It is computed from Pi_0 (closed form) and the three-term recurrence
+//   (l + 1 - i eta) Pi_{l+1} = (2l + 1) zeta Pi_l - (l + i eta) Pi_{l-1},
+// forward near the cut [-1, 1] and backward (Miller) away from it, where Pi_l is the
+// minimal solution. The derivative follows from
+//   (zeta^2 - 1) Pi_l' = (l - i eta) zeta Pi_l - (l + i eta) Pi_{l-1}   (l >= 1).
+// For l = 0 this is W4 = L_eta(-xi) - L_eta(xi). No mu-quadrature and no W4_tilde are
+// needed, so the logarithmic singularity of W4_tilde at mu = xi does not appear.
+// ----------------------------------------------------------------------------
+namespace detail {
+
+// log(1 + w) for complex w, accurate for small |w|
+inline cplx clog1p(cplx w) {
+    const cplx u = cplx(1.0) + w;
+    const cplx um1 = u - cplx(1.0);
+    if (um1 == cplx(0.0)) return w;
+    return std::log(u) * (w / um1);
+}
+
+constexpr int W4_LMAX_CAP = 64;      // largest Lmax of eval_W4_multipole
+constexpr int W4_MILLER_MAX = 256;   // largest starting index of the backward recurrence
+
+// Pi_l(zeta) and dPi_l/dzeta for l = 0..L (L <= W4_LMAX_CAP), Im zeta > 0.
+inline void legendre_q_moments(double eta, cplx zeta, int L, cplx* Pi, cplx* dPi) {
+    const cplx ie(0.0, eta);
+    const cplx zm = zeta - 1.0;
+    const cplx lm = std::log(zm);
+    const cplx d = clog1p(2.0 / zm);         // ln((zeta + 1)/(zeta - 1)): small for large |zeta|
+    const cplx hd = 0.5 * d;
+    const cplx m = lm + hd;                  // [ln(zeta - 1) + ln(zeta + 1)] / 2
+
+    // Pi_0 = [(zeta-1)^{-i eta} - (zeta+1)^{-i eta}] / (i eta) = 2 e^{-i eta m} sin(eta d/2) / eta
+    const cplx ehd = eta * hd;
+    const cplx sin_over_eta = (std::abs(ehd) < 1e-3)
+        ? hd * (1.0 - ehd * ehd / 6.0 * (1.0 - ehd * ehd / 20.0))
+        : std::sin(ehd) / eta;
+    Pi[0] = 2.0 * std::exp(-ie * m) * sin_over_eta;
+    // Pi_0' = -[(zeta-1)^{-1-i eta} - (zeta+1)^{-1-i eta}] = -2 e^{-nu m} sinh(nu d/2), nu = 1 + i eta
+    const cplx nu(1.0, eta);
+    dPi[0] = -2.0 * std::exp(-nu * m) * std::sinh(nu * hd);
+    if (L == 0) return;
+
+    // rho = |zeta + sqrt(zeta^2 - 1)| >= 1: the growth factor of the dominant solution per step
+    const cplx zz1 = zeta * zeta - 1.0;
+    double rho = std::abs(zeta + std::sqrt(zz1));
+    if (rho < 1.0) rho = 1.0 / rho;
+    // forward recurrence loses rho^(2L) in relative accuracy: allow 1e5
+    const double rho_fwd = std::min(2.0, std::max(1.15, std::exp(11.5 / (2.0 * L))));
+
+    if (rho < rho_fwd) {
+        // Pi_1 = zeta Pi_0 - [(zeta+1)^{1-i eta} - (zeta-1)^{1-i eta}] / (1 - i eta)
+        const cplx om(1.0, -eta);
+        Pi[1] = zeta * Pi[0] - (std::exp(om * (lm + d)) - std::exp(om * lm)) / om;
+        for (int l = 1; l < L; ++l)
+            Pi[l + 1] = ((2.0 * l + 1.0) * zeta * Pi[l] - (double(l) + ie) * Pi[l - 1]) / (double(l + 1) - ie);
+    } else {
+        // Miller: start at n with y_{n+1} = 0, y_n = tiny, recur down, normalise with Pi_0
+        int n = L + 2 + int(std::ceil(19.6 / std::log(rho)));
+        if (n > W4_MILLER_MAX) n = W4_MILLER_MAX;
+        cplx y[W4_LMAX_CAP + 1];
+        cplx yp1(0.0, 0.0), yl(1e-200, 0.0);          // y_{l+1}, y_l at l = n
+        if (n <= L) y[n] = yl;
+        for (int l = n; l >= 1; --l) {
+            // (l + i eta) y_{l-1} = (2l + 1) zeta y_l - (l + 1 - i eta) y_{l+1}
+            cplx ym1 = ((2.0 * l + 1.0) * zeta * yl - (double(l + 1) - ie) * yp1) / (double(l) + ie);
+            yp1 = yl; yl = ym1;
+            if (std::abs(yl.real()) + std::abs(yl.imag()) > 1e150) {   // rescale against overflow
+                yl *= 1e-150; yp1 *= 1e-150;
+                for (int j = l; j <= std::min(L, n); ++j) y[j] *= 1e-150;
+            }
+            if (l - 1 <= L) y[l - 1] = yl;
+        }
+        const cplx scale = Pi[0] / y[0];
+        for (int l = 1; l <= L; ++l) Pi[l] = y[l] * scale;
+    }
+    for (int l = 1; l <= L; ++l)
+        dPi[l] = ((double(l) - ie) * zeta * Pi[l] - (double(l) + ie) * Pi[l - 1]) / zz1;
+}
+
+}  // namespace detail
+
+// out[il] = W4^(2 il)(eta, xi), il = 0..Lmax/2, for xi > 0, xi != 1. gl: Gauss-Legendre rule per panel.
+inline void eval_W4_multipole(double eta, double xi, int Lmax, const GLRule& gl, cplx* out) {
+    if (Lmax < 0 || Lmax > detail::W4_LMAX_CAP)
+        throw std::invalid_argument("eval_W4_multipole: Lmax must be in [0, 64]");
+    const int n_ell = Lmax / 2 + 1;
+    for (int il = 0; il < n_ell; ++il) out[il] = cplx(0.0, 0.0);
+
+    // Panels in t = ln s. The integrand varies on the scales s ~ xi (A), s ~ sqrt(xi) and
+    // s ~ xi |1 - xi| (zeta - 1), and s ~ 1 (the weight); below all of them it falls like s,
+    // above all of them like s^-2.
+    const double lx = std::log(xi);
+    double sc[4] = {lx, 0.5 * lx, 0.0, lx};
+    if (std::abs(1.0 - xi) > 0.0) sc[3] = lx + std::log(std::abs(1.0 - xi));
+    std::sort(sc, sc + 4);
+    const double core_lo = sc[0] - 3.0, core_hi = sc[3] + 3.0;
+    const double width = std::max(1.0, (core_hi - core_lo) / 120.0);
+    double edges[160];
+    int ne = 0;
+    for (double off : {-30.0, -14.0, -6.0, -2.0}) edges[ne++] = core_lo + off;
+    double prev = core_lo;
+    edges[ne++] = prev;
+    for (int i = 0; i <= 4; ++i) {
+        const double target = (i < 4) ? sc[i] : core_hi;
+        if (target - prev < 1e-9) continue;
+        const int np = int(std::ceil((target - prev) / width));   // panels no wider than `width`
+        for (int j = 1; j <= np; ++j) edges[ne++] = prev + (target - prev) * j / np;
+        prev = target;
+    }
+    for (double off : {2.0, 6.0, 14.0, 30.0}) edges[ne++] = core_hi + off;
+
+    const cplx ie(0.0, eta);
+    const int nq = (int)gl.x.size();
+    cplx Pi[detail::W4_LMAX_CAP + 1], dPi[detail::W4_LMAX_CAP + 1];
+    for (int k = 0; k + 1 < ne; ++k) {
+        const double a = edges[k], b = edges[k + 1];
+        const double half = 0.5 * (b - a), mid = 0.5 * (b + a);
+        for (int i = 0; i < nq; ++i) {
+            const double t = mid + half * gl.x[i];
+            const double s = std::exp(t);
+            const double A = s * s + xi * xi;
+            const cplx zeta(xi + s * s / xi, s / xi);
+            detail::legendre_q_moments(eta, zeta, Lmax, Pi, dPi);
+            const cplx w = std::exp(ie * std::log(cplx(1.0, 1.0 / s)));      // (1 + i/s)^{i eta}
+            const cplx pref = std::exp(ie * std::log(A / xi));               // (A/xi)^{i eta}
+            const cplx dzeta(2.0 * s / xi, 1.0 / xi);
+            const cplx fac = (half * gl.w[i] * s) * w * pref;
+            const cplx dlnA = ie * (2.0 * s / A);
+            for (int il = 0; il < n_ell; ++il)
+                out[il] += fac * (dlnA * Pi[2 * il] + dPi[2 * il] * dzeta);
+        }
+    }
 }
 
 // Node i of the radial quadrature over x in (0, 1), used for the "lo" (u = x) and "hi"
@@ -1078,7 +1221,7 @@ public:
 // ============================================================================
 class PP3DMultipole {
 public:
-    int Lmax;          // even: 4, 6, or 8
+    int Lmax;          // even, 0 <= Lmax <= MAX_LMAX = 16 (default 8)
     int n_ell;         // Lmax/2 + 1
     int n_modes;       // number of (l, m) with even l <= Lmax, even m >= 0
     int n_x;           // quadrature nodes in x in (0, 1)
@@ -1107,6 +1250,11 @@ public:
     std::vector<std::pair<int, int>> modes;
 
     // Precomputed octant quadrature for fast f_{lm}(q) projection
+    static constexpr int MAX_NK = 64;     // size of the Chebyshev buffer in evaluate_pcms()
+    // Largest Lmax: the N_OCT_TH x N_OCT_PH octant quadrature below does not resolve the source
+    // multipoles of higher l (with 12 x 12 nodes the error of C grows from 1e-5 at Lmax = 16 to
+    // 5e-4 at 20 and O(0.1) at 32, whatever n_x is; with 24 x 24 nodes Lmax = 24 is accurate).
+    static constexpr int MAX_LMAX = 16;
     static constexpr int N_OCT_TH = 12;
     static constexpr int N_OCT_PH = 12;
     std::vector<Vec3> oct_dirs;
@@ -1120,6 +1268,12 @@ public:
           ln_k_min(std::log(k_min_mev / HBARC)), ln_k_max(std::log(k_max_mev / HBARC)),
           gl_x(make_gauss_legendre(n_x_))
     {
+        if (Lmax < 0 || Lmax % 2 != 0 || Lmax > MAX_LMAX)
+            throw std::invalid_argument("PP3DMultipole: Lmax must be even and in [0, 16]");
+        if (n_k < 2 || n_k > MAX_NK)
+            throw std::invalid_argument("PP3DMultipole: n_k must be in [2, 64]");
+        if (n_x < 2 || !(k_min > 0.0) || !(k_max > k_min))
+            throw std::invalid_argument("PP3DMultipole: need n_x >= 2 and 0 < k_min < k_max");
         for (int l = 0; l <= Lmax; l += 2)
             for (int m = 0; m <= l; m += 2)
                 modes.push_back({l, m});
@@ -1311,7 +1465,7 @@ public:
         z = std::clamp(z, -1.0, 1.0);
 
         // Evaluate Chebyshev basis T_j(z) once (Clenshaw / recurrence)
-        double T[64];
+        double T[MAX_NK];
         T[0] = 1.0;
         if (n_k > 1) T[1] = z;
         for (int j = 2; j < n_k; ++j) T[j] = 2.0 * z * T[j - 1] - T[j - 2];
@@ -1366,6 +1520,7 @@ public:
 
 private:
     static constexpr int N_W1_LO = 48;   // quadrature points per interval for W1^(l), u < 1
+    static constexpr int N_W4_PANEL = 12; // Gauss points per panel (in ln s) for W4^(l)
 
     void precompute_kernels() {
         W1_lo.assign(n_k, std::vector<std::vector<double>>(n_ell, std::vector<double>(n_x, 0.0)));
@@ -1377,10 +1532,10 @@ private:
         W4_lo.assign(n_k, std::vector<std::vector<cplx>>(n_ell, std::vector<cplx>(n_x, {0.0, 0.0})));
         W4_hi.assign(n_k, std::vector<std::vector<cplx>>(n_ell, std::vector<cplx>(n_x, {0.0, 0.0})));
 
-        auto gl16 = make_gauss_legendre(16);
         auto gl24 = make_gauss_legendre(24);
         auto gl_w1 = make_gauss_legendre(N_W1_LO);
         auto gl32 = make_gauss_legendre(32);
+        auto gl_w4 = make_gauss_legendre(N_W4_PANEL);
 
         PP3D_OMP(omp parallel for schedule(dynamic))
         for (int ik = 0; ik < n_k; ++ik) {
@@ -1531,42 +1686,14 @@ private:
                     }
                 }
 
-                // --- W4^(l): l=0 via L_eta, l>=2 via W4_tilde integrated against P'_l(mu) ---
+                // --- W4^(l), all l at once: one s-integral, the mu-integral done analytically ---
                 {
-                    cplx w4_0_lo = eval_W4(eta, u_lo, gl16);
-                    cplx w4_0_hi = eval_W4(eta, u_hi, gl16);
-                    W4_lo[ik][0][ix] = pref4 * x * w4_0_lo;
-                    W4_hi[ik][0][ix] = pref4 * (1.0 / (x * x * x)) * w4_0_hi;
-
-                    if (n_ell > 1) {
-                        std::vector<cplx> acc_lo(n_ell, w4_0_lo), acc_hi(n_ell, w4_0_hi);
-                        // u_lo < 1: split mu in [0, u_lo] and [u_lo, 1] with clustering at mu = u_lo,
-                        // where W4_tilde has a logarithmic singularity
-                        for (int im = 0; im < 32; ++im) {
-                            double t = 0.5 * (gl32.x[im] + 1.0), wt = 0.5 * gl32.w[im];
-                            double s = t * t, ds = 2.0 * t * wt;
-                            // [0, u_lo]: mu = u_lo * (1 - s)
-                            double mu1 = u_lo * (1.0 - s), w1 = u_lo * ds;
-                            cplx wt1 = eval_W4_tilde(eta, u_lo, mu1, gl16);
-                            for (int il = 1; il < n_ell; ++il)
-                                acc_lo[il] += (w1 * legendre_dP(2 * il, mu1)) * wt1;
-                            // [u_lo, 1]: mu = u_lo + (1 - u_lo) * s
-                            double mu2 = u_lo + (1.0 - u_lo) * s, w2 = (1.0 - u_lo) * ds;
-                            cplx wt2 = eval_W4_tilde(eta, u_lo, mu2, gl16);
-                            for (int il = 1; il < n_ell; ++il)
-                                acc_lo[il] += (w2 * legendre_dP(2 * il, mu2)) * wt2;
-                        }
-                        // u_hi > 1: smooth mu in [0, 1]
-                        for (int im = 0; im < 16; ++im) {
-                            double mu = 0.5 * (gl16.x[im] + 1.0), wm = 0.5 * gl16.w[im];
-                            cplx wt_hi = eval_W4_tilde(eta, u_hi, mu, gl16);
-                            for (int il = 1; il < n_ell; ++il)
-                                acc_hi[il] += (wm * legendre_dP(2 * il, mu)) * wt_hi;
-                        }
-                        for (int il = 1; il < n_ell; ++il) {
-                            W4_lo[ik][il][ix] = pref4 * x * acc_lo[il];
-                            W4_hi[ik][il][ix] = pref4 * (1.0 / (x * x * x)) * acc_hi[il];
-                        }
+                    cplx w4_lo[detail::W4_LMAX_CAP / 2 + 1], w4_hi[detail::W4_LMAX_CAP / 2 + 1];
+                    eval_W4_multipole(eta, u_lo, Lmax, gl_w4, w4_lo);
+                    eval_W4_multipole(eta, u_hi, Lmax, gl_w4, w4_hi);
+                    for (int il = 0; il < n_ell; ++il) {
+                        W4_lo[ik][il][ix] = pref4 * x * w4_lo[il];
+                        W4_hi[ik][il][ix] = pref4 * (1.0 / (x * x * x)) * w4_hi[il];
                     }
                 }
             }

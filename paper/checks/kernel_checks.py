@@ -1,11 +1,20 @@
 """Checks of the W3/W4 suggestions (B. Pozsgai's note, 13 Dec 2026) and of Eq. (pw) of the PLB draft.
-Needs numpy, scipy, mpmath. Run time ~5 min. Results of the 13 Dec 2026 run are in the comments.
+Needs numpy, scipy, mpmath. Run time ~5 min. Results of the 13 Dec 2026 run are in the comments
+((5) and (6): 14 Dec 2026).
  (1) W3, Nicholson form vs nested form of the 1D paper: agree to 1e-14 (eta = -0.5 ... 1.7, xi = 0.1 ... 6).
  (2) W4^(l), radial form -8 xi e^{i(sig_l - sig_0)} int j_l(2 xi rho) F_l H0^- vs W4 + int_0^1 P_l' Wt:
      agree to <= 1e-4 for l = 0, 2, 4, eta = 0.3, 1.0, xi = 0.4, 0.8, 1.6, 3.0 (limited by the asymptotic tail here).
  (3) Eq. (pw), interference and |f_c|^2 terms for a Gaussian with PCMS radii (6.05, 3.50, 4.50) fm vs the C++ code
      (decomp_output.txt): within 2.4e-4 at k = 20 and 1e-4 at k = 40 MeV/c.
  (4) Eq. (U0): U0 = e^{i sig0} e^{-pi eta/2} e^{i rho} H0^-/(2 i rho), to 1e-25.
+Added 14 Dec 2026 (the forms of W4 used by eval_W4_multipole() of pp_fsi_3d.hpp, and the l = 0 identity):
+ (5) W4 (l = 0), reflection identity
+       W4 = -2 int_0^1 dv cos[eta Lambda(v)]/((1+(xi-1)v)(1+xi v)) - A_c xi^-2 (1+1/xi)^{2 i eta} 2F1(1+i eta, 1+i eta; 2; xi^-2 - i0),
+       Lambda(v) = ln[(1+(xi-1)v)/((1-v)(1+xi v))],
+     vs L_eta(-xi) - L_eta(xi): agree to <= 2e-13 (eta = 0.0171 ... 1.71, xi = 0.01 ... 30).
+ (6) W4^(l), single-integral form int_0^inf ds (1+i/s)^{i eta} d/ds[(A/xi)^{i eta} Pi_l(zeta)], A = s^2 + xi^2,
+     zeta = xi + (s^2 + i s)/xi, Pi_l(zeta) = int_-1^1 P_l(mu) (zeta - mu)^{-1-i eta} dmu (three-term recurrence in l),
+     vs W4 + int_0^1 P_l' Wt: agree to <= 1e-13 for l = 0, 2, 4, eta = 0.3, 1.0, xi = 0.4, 1.6.
 """
 import numpy as np, mpmath as mp
 from scipy import integrate, special
@@ -77,16 +86,56 @@ def W4l_radial(eta, xis, ells, R=600.0, rho0=0.5):
         out[(xi, l)] = -8*xi*np.exp(1j*(sig[l]-sig[0]))*(small[(xi, l)] + yR[gi+2+2*p] + 1j*yR[gi+3+2*p] + tail)
     return out
 
+
+# ---------- (5) W4 (l = 0): reflection identity (one real integral over [0, 1] and one 2F1)
+def W4_reflection(eta, xi):
+    def f(t):                                   # v = 1 - e^-t
+        v = -np.expm1(-t); a = 1+(xi-1)*v; b = 1+xi*v
+        return 2*np.exp(-t)*np.cos(eta*(np.log(a/b)+t))/(a*b)
+    pts = sorted({min(40.0, max(1e-9, x)) for x in (1/xi, 1.0, abs(np.log(xi))+1.0)})
+    I = integrate.quad(f, 0, 60, limit=800, epsabs=1e-13, epsrel=1e-12, points=pts)[0]
+    Ac = 2*np.pi*eta/np.expm1(2*np.pi*eta)
+    z = mp.mpc(1/xi**2, -mp.mpf(10)**(-25))     # xi^-2 - i0 (the cut matters for xi < 1)
+    return -I - Ac/xi**2*complex(mp.power(1+1/mp.mpf(xi), 2j*eta)*mp.hyp2f1(1+1j*eta, 1+1j*eta, 2, z))
+
+# ---------- (6) W4^(l): single-integral form (the forward recurrence in l loses ~|2 zeta|^(2l) here: 200 digits)
+def W4l_single(eta, xi, lmax, dps=200):
+    gx, gw = leggauss(12)
+    edges = np.sort(np.unique(np.concatenate([np.arange(-34.0, 18.01, 0.75), [np.log(xi), 0.5*np.log(xi), 0.0]])))
+    out = {l: mp.mpc(0) for l in range(0, lmax+1, 2)}
+    with mp.workdps(dps):
+        ie = mp.mpc(0, eta); x = mp.mpf(xi)
+        for a, b in zip(edges[:-1], edges[1:]):
+            for u, w in zip(gx, gw):
+                s = mp.exp(mp.mpf(0.5*(b-a)*u + 0.5*(b+a))); A = s*s + x*x
+                zeta = x + (s*s + 1j*s)/x; dzeta = (2*s + 1j)/x
+                Pi = [((zeta-1)**(-ie) - (zeta+1)**(-ie))/ie]
+                Pi.append(zeta*Pi[0] - ((zeta+1)**(1-ie) - (zeta-1)**(1-ie))/(1-ie))
+                for l in range(1, lmax):
+                    Pi.append(((2*l+1)*zeta*Pi[l] - (l+ie)*Pi[l-1])/(l+1-ie))
+                dPi = [-(zeta-1)**(-1-ie) + (zeta+1)**(-1-ie)]
+                dPi += [((l-ie)*zeta*Pi[l] - (l+ie)*Pi[l-1])/(zeta*zeta-1) for l in range(1, lmax+1)]
+                pref = (1+1j/s)**ie*(A/x)**ie*s*(0.5*(b-a)*w)      # t = ln s
+                for l in out:
+                    out[l] += pref*(ie*(2*s/A)*Pi[l] + dPi[l]*dzeta)
+    return {l: complex(v) for l, v in out.items()}
+
 if __name__ == "__main__":
     for eta in [0.3, 1.0, -0.5]:
         for xi in [0.1, 0.9, 2.0]:
             print(f"W3 eta={eta} xi={xi}: nested {W3_old(eta, xi):.12f}  Nicholson {W3_new(eta, xi):.12f}")
+    for eta in [0.0171, 0.3, 1.0, 1.71]:
+        for xi in [0.01, 0.4, 0.999, 1.6, 30.0]:
+            a = W4(eta, xi); b = W4_reflection(eta, xi)
+            print(f"W4 eta={eta} xi={xi}: L(-xi)-L(xi) {a:.12f}  reflection {b:.12f}  |diff| {abs(a-b):.1e}")
     for eta in [0.3, 1.0]:
         rad = W4l_radial(eta, [0.4, 1.6], [0, 2, 4])
         for xi in [0.4, 1.6]:
+            sgl = W4l_single(eta, xi, 4)
             for l in [0, 2, 4]:
-                a = W4l_fourier(eta, xi, l); b = rad[(xi, l)]
-                print(f"W4^({l}) eta={eta} xi={xi}: Fourier {a:.7f}  radial {b:.7f}  |diff| {abs(a-b):.1e}")
+                a = W4l_fourier(eta, xi, l); b = rad[(xi, l)]; c = sgl[l]
+                print(f"W4^({l}) eta={eta} xi={xi}: Fourier {a:.7f}  radial {b:.7f}  |diff| {abs(a-b):.1e}"
+                      f"  single-integral {c:.12f}  |diff| {abs(a-c):.1e}")
 
 # ---------- (3) Eq. (pw) vs the C++ code (decomp_output.txt), Gaussian source with PCMS radii (6.05, 3.50, 4.50) fm
 def check_pw():

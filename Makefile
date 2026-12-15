@@ -22,7 +22,7 @@ else ifneq ($(ROOT_CONFIG),)
   FIT_LIBS  := $(shell root-config --libs) -lMinuit2
 endif
 
-PROGS  := $(BUILD)/test_pp3d $(BUILD)/test_binned $(BUILD)/run_validation_table $(BUILD)/pp3d_physics_study \
+PROGS  := $(BUILD)/test_pp3d $(BUILD)/test_w4_kernel $(BUILD)/test_binned $(BUILD)/run_validation_table $(BUILD)/pp3d_physics_study \
           $(BUILD)/make_example_data_3d
 CHECKS := $(BUILD)/decomp $(BUILD)/avg_vs_1d $(BUILD)/sph1d $(BUILD)/i3cmp
 HDR    := include/pp_fsi_3d.hpp
@@ -37,6 +37,9 @@ $(BUILD):
 $(BUILD)/test_pp3d: tests/test_pp3d.cpp $(HDR) | $(BUILD)
 	$(CXX) $(CXXFLAGS) $(OMPFLAGS) $(CPPFLAGS) $< -o $@
 
+$(BUILD)/test_w4_kernel: tests/test_w4_kernel.cpp $(HDR) | $(BUILD)
+	$(CXX) $(CXXFLAGS) $(OMPFLAGS) $(CPPFLAGS) $< -o $@
+
 $(BUILD)/test_binned: tests/test_binned.cpp $(HDR) | $(BUILD)
 	$(CXX) $(CXXFLAGS) $(OMPFLAGS) $(CPPFLAGS) $< -o $@
 
@@ -49,9 +52,10 @@ $(BUILD)/pp3d_physics_study: paper/pp3d_physics_study.cpp $(HDR) | $(BUILD)
 $(BUILD)/make_example_data_3d: examples/make_example_data_3d.cpp $(HDR) | $(BUILD)
 	$(CXX) $(CXXFLAGS) $(OMPFLAGS) $(CPPFLAGS) $< -o $@
 
-# Method A vs B accuracy checks and timing benchmark
-test: $(BUILD)/test_pp3d
+# Method A vs B accuracy checks and timing benchmark; W4^(l) kernel of method B vs its two-dimensional form
+test: $(BUILD)/test_pp3d $(BUILD)/test_w4_kernel
 	./$(BUILD)/test_pp3d
+	./$(BUILD)/test_w4_kernel
 
 # PP3DBinnedEvaluator vs evaluate_lcms() on ~100k bins, and timing (1 thread and all threads)
 bench: $(BUILD)/test_binned

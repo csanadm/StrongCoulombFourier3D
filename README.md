@@ -12,7 +12,7 @@ If you use it, please cite the papers listed under [Papers to cite](#papers-to-c
 
 `include/pp_fsi_3d.hpp` is a single-header C++17 library with no external dependencies (OpenMP is optional: compiled with `-fopenmp`, the kernel tabulation, `prepare_source()` and the binned evaluator use all cores, with the same results as the serial code). It provides:
 
-- `pp3d::PP3DMultipole` (method B): the source is expanded in spherical harmonics in its principal-axis frame, and every master integral becomes a one-dimensional integral with source-independent kernels. Kernels are tabulated once (about 1 s on 4 cores), a source is prepared in about 1.5 ms, and `evaluate_lcms()` takes about 1 µs per bin.
+- `pp3d::PP3DMultipole` (method B): the source is expanded in spherical harmonics in its principal-axis frame, and every master integral becomes a one-dimensional integral with source-independent kernels. Kernels are tabulated once (about 0.2 s on 4 cores), a source is prepared in about 1.5 ms, and `evaluate_lcms()` takes about 1 µs per bin.
 - `pp3d::PP3DBinnedEvaluator`: method B on a fixed list of bins, for fits (see [Fitting](#fitting)).
 - `pp3d::PP3DExact` (method A): direct two-dimensional Fourier-space integrals, without multipole truncation; about 0.05 s per point. Use it as a reference.
 
@@ -75,6 +75,7 @@ for n in 1 4 8 12 16; do OMP_NUM_THREADS=$n ./build/fit3d_minuit2 examples/confi
 ```
 include/pp_fsi_3d.hpp          the library
 tests/test_pp3d.cpp            method A vs. method B accuracy checks and timing benchmark
+tests/test_w4_kernel.cpp       W4^(l) kernel of method B vs. a brute-force evaluation of its two-dimensional form
 tests/test_binned.cpp          binned evaluator vs. evaluate_lcms() on ~10^5 bins, and timing
 examples/fit3d_minuit2.cpp     3D Minuit2 fit (config: examples/configs/pp3d.cfg)
 examples/make_example_data_3d.cpp  synthetic 3D data for the fit example
@@ -94,7 +95,7 @@ Run from the repository root (needs `g++` or another C++17 compiler; the Python 
 
 ```
 make            # build into build/
-make test       # method A vs. B and benchmark
+make test       # method A vs. B and benchmark; W4^(l) kernel check (about 10 s)
 make bench      # binned evaluator: agreement with evaluate_lcms() and timing
 make fit_example                 # synthetic data and its 3D Minuit2 fit (Minuit2 from ROOT: root-config on PATH)
 make fit_example MINUIT2_DIR=/path/to/standalone/minuit2   # the same with a standalone Minuit2
@@ -121,9 +122,11 @@ make clean
   | the same with $\alpha=2$ (2.9) | $3\times10^{-3}$ | $1.7\times10^{-3}$ | $9\times10^{-4}$ | $4\times10^{-4}$ |
 
   The default $\ell_{\max}=8$ gives about $10^{-4}$ for typical sources; for $\beta_T\gtrsim0.8$, where the boosted out radius dominates, raise $\ell_{\max}$ to 10–12. The cost grows with the number of modes, $(\ell_{\max}/2+1)(\ell_{\max}/2+2)/2$: 10, 15, 21, 28 for $\ell_{\max}=6$, 8, 10, 12.
+- The kernels $W_4^{(\ell)}$ of method B are computed from a single integral, with the angular integral done in closed form (Legendre functions of the second kind; `eval_W4_multipole()`). They agree with a brute-force evaluation of the two-dimensional form to $3\times10^{-11}$ for $\ell\le12$ (`tests/test_w4_kernel.cpp`, part of `make test`). Until 14 Dec 2026 they were tabulated with a 16-node quadrature in $\mu$, which was inaccurate at the nodes closest to $\xi=1$; with the new tables $C$ changed by at most $3\times10^{-6}$.
+- The constructor of `PP3DMultipole` accepts even $\ell_{\max}\le16$ and $2\le N_k\le64$, and throws otherwise. The $12\times12$ angular quadrature of `prepare_source()` does not resolve higher source multipoles: without this limit the error of $C$ would grow to $5\times10^{-4}$ at $\ell_{\max}=20$ and to $O(0.1)$ at 32.
 - With an emission duration ($\tau>0$) the source is even in each principal axis only if $\mathbf R^2$ is diagonal. `PP3DMultipole` (and so `PP3DBinnedEvaluator` and the fit example) therefore throws when $\tau>0$ is combined with cross terms. `PP3DExact` handles this case (slowly): there, $f_s$ and $D(\mathbf 0)$ are averaged over the full sphere of directions. Since the $\tau$ term $|\gamma_T\beta_T\tau q_{\rm out}|^\alpha$ has a kink, both methods converge more slowly for $\tau>0$: expect a few $10^{-4}$.
 - `PP3DMultipole` clamps $k^\ast$ to the range given in the constructor; choose the range to cover all bins. `PP3DBinnedEvaluator` refuses bins above the range.
-- The finite-range term is reliable only above a minimal source size that depends on $\alpha$ (see the paper). Its direction-dependent ($\ell\ge2$) parts are neglected; they are below $3\times10^{-5}$ for a Cauchy source with radii $(4.5,3.0,3.8)$ fm and reach $2.5\times10^{-4}$ only for a compact one, $(3.0,1.5,2.0)$ fm (`paper/data/fr_lge2_3d.csv`).
+- The finite-range term is reliable only above a minimal source size that depends on $\alpha$ (see the paper). Its direction-dependent ($\ell\ge2$) parts are neglected; they are at most $3.1\times10^{-5}$ for a Cauchy source with radii $(4.5,3.0,3.8)$ fm and reach $2.5\times10^{-4}$ only for a compact one, $(3.0,1.5,2.0)$ fm (`paper/data/fr_lge2_3d.csv`).
 
 ## Papers to cite
 

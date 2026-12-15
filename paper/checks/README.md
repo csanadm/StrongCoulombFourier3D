@@ -8,7 +8,7 @@ Build with `make checks SCF_DIR=/path/to/StrongCoulombFourier` from the reposito
 | `avg_vs_1d.cpp` | Direction average of the 3D C(k) (method B, and A on a coarse grid) vs the converged 1D code (160 nodes) with f_s | Table 1 |
 | `sph1d.cpp`, `i3cmp.cpp` | Spherical sources: 3D code vs converged 1D code (C, and I1..I4) | Sect. 5, footnote of Table 1 |
 | `decomp.cpp` | Term-by-term out/side values of the master formula, method A | Table 2 |
-| `kernel_checks.py` | W3 Nicholson form, radial W4^(l), Eq. (pw), Eq. (U0) | Sects. 3-4 |
+| `kernel_checks.py` | W3 Nicholson form, radial W4^(l), Eq. (pw), Eq. (U0); reflection identity of W4 (l = 0); single-integral form of W4^(l) used by `eval_W4_multipole()` | Sects. 3-4, supplement |
 | `run_coord_one.py`, `run_coord_c.py` | Coordinate-space reference (validate_coord_table.py) per case / Cauchy rows at k = 20, 40 MeV/c | Table 1 |
 | `../finiterange_3d_scan.py` | l >= 2 parts of the finite-range term, and validity limits of the l = 0 term (output: `finiterange_output.txt`) | Sect. 6.4 |
 

@@ -1,0 +1,39 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite it together with the papers listed in the Citation section of README.md."
+type: software
+title: StrongCoulombFourier3D
+authors:
+  - family-names: Nagy
+    given-names: Márton
+    affiliation: "Eötvös Loránd University, Institute of Physics and Astronomy, Budapest, Hungary"
+    orcid: "https://orcid.org/0000-0001-7887-681X"
+  - family-names: Csanád
+    given-names: Máté
+    affiliation: "Eötvös Loránd University, Institute of Physics and Astronomy, Budapest, Hungary"
+    orcid: "https://orcid.org/0000-0002-3154-6925"
+repository-code: "https://github.com/csanadm/StrongCoulombFourier3D"
+license: MIT
+# When the 3D paper is on arXiv, add it here as preferred-citation (see CITATION.cff of StrongCoulombFourier).
+references:
+  - type: article
+    title: "Coulomb and strong interactions in femtoscopy: a Fourier-space calculation for identical and non-identical pairs"
+    authors:
+      - family-names: Nagy
+        given-names: Márton
+        affiliation: "Eötvös Loránd University, Institute of Physics and Astronomy, Budapest, Hungary"
+        orcid: "https://orcid.org/0000-0001-7887-681X"
+      - family-names: Fejes
+        given-names: Fanni
+        affiliation: "Eötvös Loránd University, Institute of Physics and Astronomy, Budapest, Hungary"
+      - family-names: Kincses
+        given-names: Dániel
+        affiliation: "Eötvös Loránd University, Institute of Physics and Astronomy, Budapest, Hungary"
+        orcid: "https://orcid.org/0000-0002-8880-6732"
+      - family-names: Csanád
+        given-names: Máté
+        affiliation: "Eötvös Loránd University, Institute of Physics and Astronomy, Budapest, Hungary"
+        orcid: "https://orcid.org/0000-0002-3154-6925"
+    year: 2026
+    journal: "arXiv:2612.35081"
+    doi: 10.48550/arXiv.2612.35081
+    url: "https://arxiv.org/abs/2612.35081"

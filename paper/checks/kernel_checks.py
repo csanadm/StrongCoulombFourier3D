@@ -5,7 +5,7 @@ Needs numpy, scipy, mpmath. Run time ~5 min. Results of the 13 Dec 2026 run are 
  (2) W4^(l), radial form -8 xi e^{i(sig_l - sig_0)} int j_l(2 xi rho) F_l H0^- vs W4 + int_0^1 P_l' Wt:
      agree to <= 1e-4 for l = 0, 2, 4, eta = 0.3, 1.0, xi = 0.4, 0.8, 1.6, 3.0 (limited by the asymptotic tail here).
  (3) Eq. (pw), interference and |f_c|^2 terms for a Gaussian with PCMS radii (6.05, 3.50, 4.50) fm vs the C++ code
-     (decomp_output.txt): within 2.4e-4 at k = 20 and 1e-4 at k = 40 MeV/c.
+     (decomp_output.txt): within 1e-5 at k = 20 and 40 MeV/c (rerun 22 Dec 2026).
  (4) Eq. (U0): U0 = e^{i sig0} e^{-pi eta/2} e^{i rho} H0^-/(2 i rho), to 1e-25.
 Added 14 Dec 2026 (the forms of W4 used by eval_W4_multipole() of pp_fsi_3d.hpp, and the l = 0 identity):
  (5) W4 (l = 0), reflection identity

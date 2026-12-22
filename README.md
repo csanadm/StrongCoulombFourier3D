@@ -112,12 +112,12 @@ make clean
 ## Accuracy and known limitations
 
 - Method A agrees with an independent coordinate-space calculation to $3\times10^{-5}$ in $C$ for Gaussian sources (with boost and cross terms), and with the converged 1D code to $10^{-5}$ for spherical sources. Its average over the direction of $\mathbf k$ agrees with the 1D code to $10^{-5}$ (`paper/checks/`).
-- Method B is exact apart from the truncation of the multipole series at $\ell_{\max}$, which matters for strongly anisotropic sources. Largest $|C_B-C_A|$ at $k^\ast=5$–150 MeV/c along the axes and the diagonal, with the default grid ($N_k=40$, $N_x=32$):
+- Method B is exact apart from the truncation of the multipole series at $\ell_{\max}$, which matters for strongly anisotropic sources. Largest $|C_B-C_A|$ at $k^\ast=5$–150 MeV/c along the axes and the diagonal, with the default grid ($N_k=40$, $N_x=32$), $\lambda=1$ and method A with refined quadrature nodes:
 
   | source (ratio of largest to smallest PCMS principal radius) | $\ell_{\max}=6$ | 8 | 10 | 12 |
   |---|---|---|---|---|
   | spherical, Cauchy | $5\times10^{-6}$ | $5\times10^{-6}$ | $5\times10^{-6}$ | $5\times10^{-6}$ |
-  | $(5.0,2.5,3.8)$ fm, cross terms $(3,-2.5,1.5)$ fm², $\beta_T=0.65$, $\alpha=1.4$ (2.8) | $4\times10^{-4}$ | $1\times10^{-4}$ | $2\times10^{-5}$ | $3\times10^{-6}$ |
+  | $(5.0,2.5,3.8)$ fm, cross terms $(3,-2.5,1.5)$ fm², $\beta_T=0.65$, $\alpha=1.4$ (2.8) | $6\times10^{-4}$ | $1.5\times10^{-4}$ | $3\times10^{-5}$ | $4\times10^{-6}$ |
   | $(4.5,3.5,4.0)$ fm, $\beta_T=0.9$, $\alpha=1.4$ (2.9) | $2\times10^{-3}$ | $9\times10^{-4}$ | $4\times10^{-4}$ | $2\times10^{-4}$ |
   | the same with $\alpha=2$ (2.9) | $3\times10^{-3}$ | $1.7\times10^{-3}$ | $9\times10^{-4}$ | $4\times10^{-4}$ |
 
@@ -145,4 +145,4 @@ The method builds on these earlier papers and codes:
 
 ## License
 
-To be decided.
+MIT, see [LICENSE](LICENSE).

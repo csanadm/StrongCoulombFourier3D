@@ -6,7 +6,7 @@ The source is a 3D Lévy distribution in the LCMS with an arbitrary symmetric sc
 The Coulomb interaction is exact in all partial waves; the strong interaction acts in the singlet $s$-wave (effective-range expansion, default $f_0=7.82$ fm, $d_0=2.77$ fm), with the finite-range correction.
 
 This is the three-dimensional companion of the one-dimensional code [StrongCoulombFourier](https://github.com/csanadm/StrongCoulombFourier).
-If you use it, please cite the papers listed under [Papers to cite](#papers-to-cite).
+If you use it, please cite the papers listed under [Citation](#citation).
 
 ## The library
 
@@ -128,15 +128,20 @@ make clean
 - `PP3DMultipole` clamps $k^\ast$ to the range given in the constructor; choose the range to cover all bins. `PP3DBinnedEvaluator` refuses bins above the range.
 - The finite-range term is reliable only above a minimal source size that depends on $\alpha$ (see the paper). Its direction-dependent ($\ell\ge2$) parts are neglected; they are at most $3.1\times10^{-5}$ for a Cauchy source with radii $(4.5,3.0,3.8)$ fm and reach $2.5\times10^{-4}$ only for a compact one, $(3.0,1.5,2.0)$ fm (`paper/data/fr_lge2_3d.csv`).
 
-## Papers to cite
+## Citation
 
-If you use this code, please cite:
+If you use this code, please cite these two papers:
 
-- D. Kincses, M. Nagy, M. Csanád, *Phys. Rev. C* **102**, 064912 (2020), arXiv:1912.01381, (numerical, "brute-force" version of this calculation, [StrongCoulombLevyBEC](https://github.com/csanadm/StrongCoulombLevyBEC))
-- M. Nagy, A. Purzsa, M. Csanád, D. Kincses, *Eur. Phys. J. C* **83**, 1015 (2023), arXiv:2308.10745, (1D and Coulomb-only predecessor of this code, [CoulCorrLevyIntegral](https://github.com/csanadm/CoulCorrLevyIntegral/))
-- M. Nagy, M. Csanád, D. Kincses, *Eur. Phys. J. C* **86**, 560 (2026), arXiv:2601.19626 (Coulomb-only "predecessor" of this code, [FemtoLevy3D](https://github.com/csanadm/FemtoLevy3D))
-- M. Nagy, F. Fejes, D. Kincses, M. Csanád, [arXiv:2612.35081](https://arxiv.org/abs/2612.35081) (1D "predecessor" of this code, [StrongCoulombFourier](https://github.com/csanadm/StrongCoulombFourier))
-- M. Nagy, M. Csanád, arXiv:XXXX.XXXXX (this code)
+- M. Nagy, M. Csanád, arXiv:XXXX.XXXXX: the three-dimensional calculation (this code)
+- M. Nagy, F. Fejes, D. Kincses, M. Csanád, *Coulomb and strong interactions in femtoscopy: a Fourier-space calculation for identical and non-identical pairs*, [arXiv:2612.35081](https://arxiv.org/abs/2612.35081): the one-dimensional calculation with the strong interaction, which this code extends (code: [StrongCoulombFourier](https://github.com/csanadm/StrongCoulombFourier))
+
+## Previous papers
+
+The method builds on these earlier papers and codes:
+
+- D. Kincses, M. Nagy, M. Csanád, [*Phys. Rev. C* **102**, 064912 (2020)](https://doi.org/10.1103/PhysRevC.102.064912), [arXiv:1912.01381](https://arxiv.org/abs/1912.01381): Coulomb and strong interactions for Lévy sources, numerical ("brute-force") calculation (code: [StrongCoulombLevyBEC](https://github.com/csanadm/StrongCoulombLevyBEC))
+- M. Nagy, A. Purzsa, M. Csanád, D. Kincses, [*Eur. Phys. J. C* **83**, 1015 (2023)](https://doi.org/10.1140/epjc/s10052-023-12161-y), [arXiv:2308.10745](https://arxiv.org/abs/2308.10745): the Fourier-space method, one-dimensional, Coulomb interaction only (code: [CoulCorrLevyIntegral](https://github.com/csanadm/CoulCorrLevyIntegral))
+- M. Nagy, M. Csanád, D. Kincses, [*Eur. Phys. J. C* **86**, 560 (2026)](https://doi.org/10.1140/epjc/s10052-026-15776-z), [arXiv:2601.19626](https://arxiv.org/abs/2601.19626): the Fourier-space method for non-spherical sources in three dimensions, Coulomb interaction only (code: [FemtoLevy3D](https://github.com/csanadm/FemtoLevy3D))
 
 ## License
 

@@ -1,4 +1,4 @@
-"""Checks of the W3/W4 suggestions (B. Pozsgai's note, 13 Dec 2026) and of Eq. (pw) of the PLB draft.
+"""Checks of the W3/W4 suggestions (B. Pozsgay's note, 13 Dec 2026) and of Eq. (pw) of the PLB draft.
 Needs numpy, scipy, mpmath. Run time ~5 min. Results of the 13 Dec 2026 run are in the comments
 ((5) and (6): 14 Dec 2026).
  (1) W3, Nicholson form vs nested form of the 1D paper: agree to 1e-14 (eta = -0.5 ... 1.7, xi = 0.1 ... 6).

@@ -13,7 +13,22 @@ authors:
     orcid: "https://orcid.org/0000-0002-3154-6925"
 repository-code: "https://github.com/csanadm/StrongCoulombFourier3D"
 license: MIT
-# When the 3D paper is on arXiv, add it here as preferred-citation (see CITATION.cff of StrongCoulombFourier).
+preferred-citation:
+  type: article
+  title: "Three-dimensional proton–proton femtoscopy: direction dependence of final-state-interaction effects"
+  authors:
+    - family-names: Nagy
+      given-names: Márton
+      affiliation: "Eötvös Loránd University, Institute of Physics and Astronomy, Budapest, Hungary"
+      orcid: "https://orcid.org/0000-0001-7887-681X"
+    - family-names: Csanád
+      given-names: Máté
+      affiliation: "Eötvös Loránd University, Institute of Physics and Astronomy, Budapest, Hungary"
+      orcid: "https://orcid.org/0000-0002-3154-6925"
+  year: 2026
+  journal: "arXiv:2612.36996"
+  doi: 10.48550/arXiv.2612.36996
+  url: "https://arxiv.org/abs/2612.36996"
 references:
   - type: article
     title: "Coulomb and strong interactions in femtoscopy: a Fourier-space calculation for identical and non-identical pairs"

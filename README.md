@@ -132,7 +132,7 @@ make clean
 
 If you use this code, please cite these two papers:
 
-- M. Nagy, M. Csanád, arXiv:XXXX.XXXXX: the three-dimensional calculation (this code)
+- M. Nagy, M. Csanád, *Three-dimensional proton–proton femtoscopy: direction dependence of final-state-interaction effects*, [arXiv:2612.36996](https://arxiv.org/abs/2612.36996): the three-dimensional calculation (this code); supplementary material with the derivations: [doi:10.5281/zenodo.25201669](https://doi.org/10.5281/zenodo.25201669)
 - M. Nagy, F. Fejes, D. Kincses, M. Csanád, *Coulomb and strong interactions in femtoscopy: a Fourier-space calculation for identical and non-identical pairs*, [arXiv:2612.35081](https://arxiv.org/abs/2612.35081): the one-dimensional calculation with the strong interaction, which this code extends (code: [StrongCoulombFourier](https://github.com/csanadm/StrongCoulombFourier))
 
 ## Previous papers
